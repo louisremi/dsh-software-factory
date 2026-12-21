@@ -4,14 +4,15 @@
   "description": "dsh plugins pre-installed in the image's seed `web` profile (scripts/install-dsh-plugins.mjs). @louisremi/dsh-always-on is not listed: upstream bundles it, and the Dockerfile switches it on. Exact pins (a plugin that is not on npm is pinned to a github:<owner>/<repo>#<commit sha>), bumped by Renovate where it can. `dshPlugins.enabled` lists the ones selected by default; the others are installed but switched off (enable them from the Plugins page). Not installed with npm: the dependencies block only exists so Renovate can track the pins.",
   "license": "MIT",
   "dependencies": {
+    "@louisremi/dsh-github-login": "0.1.1",
     "@louisremi/dsh-oidc-login": "0.3.0",
     "@momojie-s/dsh-workspace-mcp": "github:Momojie-S/dsh-workspace-mcp#4035408262cdc3cd63d8c80fb9fd97fec12338f7",
-    "@xbzbing/dsh-git-panel": "1.21.3",
-    "dsh-plugin-chrome-controller": "github:cyberofficial/dsh-plugin-chrome-controller#d3862f4acb5997adb8ac0a8638a9dada92963625",
-    "dsh-plugin-subscriptions": "0.10.0",
-    "dshmarket": "1.88.0"
+    "@xbzbing/dsh-git-panel": "1.22.4",
+    "dsh-plugin-chrome-controller": "github:cyberofficial/dsh-plugin-chrome-controller#48e453ad714fc6c158986e82d8d46e0ec77b4b44",
+    "dsh-plugin-subscriptions": "0.11.1",
+    "dshmarket": "1.88.3"
   },
   "dshPlugins": {
-    "enabled": ["@louisremi/dsh-oidc-login"]
+    "enabled": ["@louisremi/dsh-github-login", "@louisremi/dsh-oidc-login"]
   }
 }

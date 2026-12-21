@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# louisremi/deepseek-harness-augmented
+# louisremi/dsh-software-factory
 #
 # One Dockerfile, four variants, each built FROM the matching upstream
 # runzhliu/deepseek-harness image (https://github.com/runzhliu/deepseek-harness-docker):
@@ -10,15 +10,17 @@
 #   VARIANT=ungoogled  <X-rN>-ungoogled.<U>  -> <X-rN>-ungoogled.<U>-augmented.<N> (:ungoogled)
 #   VARIANT=superagent <X-rN>-bwrap.<B>      -> <X-rN>-bwrap.<B>-superagent-augmented.<N> (:superagent)
 #
-# superagent is the bwrap variant plus our fork of the DSH Super Agent
-# prototype (louisremi/dsh-superagent-prototype, branch `augmented`), built
-# from a pinned, checksummed commit and seeded enabled in the `web` profile
-# with processing paused and every Source off (docs/superagent.md).
+# superagent is the bwrap variant with Chromium, chromium-docker and the desktop
+# stack (Xvfb/noVNC) removed, plus our fork of the DSH Super Agent prototype
+# (louisremi/dsh-superagent-prototype, branch `augmented`), built from a pinned,
+# checksummed commit and seeded enabled in the `web` profile with processing
+# paused and every Source off (docs/superagent.md).
 #
 # Upstream's -market variant is deliberately not derived: dshmarket ships here
 # as a (disabled) profile plugin instead. On top of each base we add only:
-#   1. two guarded patches for remote browsers: the SameSite=Lax session
-#      cookie, and cross-site page loads through dsh's request-source fence;
+#   1. three guarded patches to dsh: the SameSite=Lax session cookie,
+#      cross-site page loads through dsh's request-source fence, and
+#      job_output wait-timeout visibility;
 #   2. developer tooling: apt tools, release binaries, npm CLIs and a Python
 #      venv (README.md "Developer tools"; AI CLIs are out of scope), on top of
 #      what upstream already ships;
@@ -29,7 +31,8 @@
 #   5. BASH_ENV, giving the agent's shell a persistent per-project TMPDIR
 #      (scripts/augmented-bash-env);
 #   6. VARIANT=superagent only: our dsh-superagent fork, built in the
-#      superagent-build stage below and seeded enabled and paused, plus git-lfs.
+#      superagent-build stage below and seeded enabled and paused, plus git-lfs,
+#      with Chromium, chromium-docker and the desktop stack (Xvfb/noVNC) removed.
 # Everything is pinned and kept current by Renovate (renovate.json5). Read the
 # repository's AGENTS.md before editing this file.
 
@@ -37,19 +40,19 @@
 # scripts/static-check.sh enforces it and Renovate bumps them as one group.
 # The superagent variant is built FROM BASE_BWRAP.
 # renovate: datasource=docker depName=upstream-default packageName=runzhliu/deepseek-harness
-ARG BASE_DEFAULT=docker.io/runzhliu/deepseek-harness:0.3.0-rc.1-r1@sha256:b019eb5ffe7986a92c90f7a2a43ebe93efa16ecdcc3d4046dd8369f1ac209f98
+ARG BASE_DEFAULT=docker.io/runzhliu/deepseek-harness:0.3.0-rc.4-r1@sha256:7af6409f7321d8ebc688b80c7c6a282d7efe97e36a0874785d99a79a33581138
 # renovate: datasource=docker depName=upstream-bwrap packageName=runzhliu/deepseek-harness
-ARG BASE_BWRAP=docker.io/runzhliu/deepseek-harness:0.3.0-rc.1-r1-bwrap.1@sha256:14cf6511d2bb4cf69dc6630629afaf2e7d00a604d46e0ebae71c8ac956bff5f8
+ARG BASE_BWRAP=docker.io/runzhliu/deepseek-harness:0.3.0-rc.4-r1-bwrap.1@sha256:79614d8adc97c4065d5a2a1642062f7b3a29cc6ab1a2cc88aae94d6d4a9c5241
 # renovate: datasource=docker depName=upstream-ungoogled packageName=runzhliu/deepseek-harness
-ARG BASE_UNGOOGLED=docker.io/runzhliu/deepseek-harness:0.3.0-rc.1-r1-ungoogled.1@sha256:01acc437ba62ec1028ed1629e7c4c5c3112b9e50233f65bf3e634be463d77c70
+ARG BASE_UNGOOGLED=docker.io/runzhliu/deepseek-harness:0.3.0-rc.4-r1-ungoogled.1@sha256:ff8807d6db6a616877671d1486bfaa58f9334f610831c3a26db4c6a6e9caf3bd
 ARG VARIANT=default
 # The superagent variant's plugin: our fork of the DSH Super Agent prototype at
 # a commit of its `augmented` branch. SUPERAGENT_SHA256 is the sha256 of the
 # codeload tarball of that commit: `python3 scripts/refresh-checksums.py
 # --tool dsh-superagent` recomputes it (Renovate runs it on every bump).
 # renovate-git-refs: depName=dsh-superagent packageName=https://github.com/louisremi/dsh-superagent-prototype branch=augmented
-ARG SUPERAGENT_REVISION=e9319d6f4353ebdc04b5841a5deeb8c1a0e3f310
-ARG SUPERAGENT_SHA256=f03389c8e4b29e61beb84a6cdc317c46b0aa5fb83312350c0ce17789a816fa0d
+ARG SUPERAGENT_REVISION=9378c08337ea9faf9e5cf08f826cf380a7e7f607
+ARG SUPERAGENT_SHA256=e1db5e74323e756791daabd87212349ea9ec8bdd35b7fdf50f8e4bd7ca500221
 # Where the superagent variant puts the plugin and its defaults (database,
 # source.txt); scripts/augmented-entrypoint, smoke.sh and write-manifest.sh
 # name the same paths.
@@ -151,6 +154,19 @@ FROM superagent-build AS superagent-for-superagent
 # hadolint ignore=DL3006
 FROM superagent-for-${VARIANT} AS superagent
 
+# Friction-log addendum (VARIANT=superagent only). Kept out of superagent-build
+# so editing the prompt never invalidates the fork build, and empty for other
+# variants so their layers never depend on it.
+FROM scratch AS friction-none
+WORKDIR /out
+FROM friction-none AS friction-for-default
+FROM friction-none AS friction-for-bwrap
+FROM friction-none AS friction-for-ungoogled
+FROM friction-none AS friction-for-superagent
+COPY superagent/friction-log.md /out/friction-log.md
+# hadolint ignore=DL3006
+FROM friction-for-${VARIANT} AS friction-log
+
 # ---------- Release binaries (checksum-pinned, parallel per-tool stages) -----
 # Each tool builds in its own sibling stage FROM base-${VARIANT} (reusing the
 # variant's already-pulled base image with zero extra pulls), so BuildKit
@@ -164,9 +180,9 @@ FROM superagent-for-${VARIANT} AS superagent
 FROM base-${VARIANT} AS tool-yq
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=mikefarah/yq
-ARG YQ_VERSION=4.54.3
-ARG YQ_SHA256_AMD64=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
-ARG YQ_SHA256_ARM64=89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67
+ARG YQ_VERSION=4.55.1
+ARG YQ_SHA256_AMD64=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+ARG YQ_SHA256_ARM64=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV BASH_ENV=
 RUN set -eux; \
@@ -182,9 +198,9 @@ RUN set -eux; \
 FROM base-${VARIANT} AS tool-fzf
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=junegunn/fzf
-ARG FZF_VERSION=0.75.0
-ARG FZF_SHA256_AMD64=0d6640f83582d991cf429754baad64b07e3a4e439a6019670f4b91da1314141c
-ARG FZF_SHA256_ARM64=bd0717badb6a5620387e014bb94209aac4d9eab6ab77b5348eabb0833aeb4d59
+ARG FZF_VERSION=0.76.0
+ARG FZF_SHA256_AMD64=7eb7b8db41cd3d996979cc816e79221613aa841ab895943b4156fca44177d4a5
+ARG FZF_SHA256_ARM64=1c392676742a34bbadbfd8d8b5223836016a6da9afdc35e6785e32d57d5e85b4
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV BASH_ENV=
 RUN set -eux; \
@@ -321,6 +337,24 @@ RUN set -eux; \
     test "$(grep -c 'deepseek-harness-augmented: cross-site page loads' "$f")" = 1; \
     node --input-type=module -e "await import('$f')"
 
+# ---------- Patch: job_output wait visibility --------------------------------
+# Stock dsh-tool-jobs silently clamps `job_output(wait: true, timeout_ms)` to
+# `maxWaitTimeoutMs` (5s in dsh-superagent's worker preset), omits the cap from
+# the tool schema, and returns only `(no new output)\n[status: running]` when
+# the wait expires (issue #365). This narrow visibility-only patch includes
+# waitDefault/waitCap in the `timeout_ms` schema description and appends
+# `wait timed out after <ms>ms` (plus `(capped from <requested>ms)` when
+# clamped) to the status detail on timed-out waits of still-running jobs.
+# test-dsh-tool-jobs.mjs runs first against the base's unpatched file; the
+# patch fails the build if upstream changes any line it relies on.
+COPY scripts/patch-dsh-tool-jobs.mjs scripts/test-dsh-tool-jobs.mjs /usr/local/lib/deepseek-harness-augmented/
+RUN set -eux; \
+    f="${DSH_MODULES}/dsh-tool-jobs/lib/index.js"; \
+    node /usr/local/lib/deepseek-harness-augmented/test-dsh-tool-jobs.mjs "$f"; \
+    node /usr/local/lib/deepseek-harness-augmented/patch-dsh-tool-jobs.mjs "$f"; \
+    test "$(grep -c 'deepseek-harness-augmented: job_output wait visibility' "$f")" = 1; \
+    node --input-type=module -e "await import('$f')"
+
 # ---------- Debian developer packages ---------------------------------------
 # Upstream (node:24-trixie = buildpack-deps) already provides git, curl, wget,
 # jq, ripgrep, unzip, zip, xz, less, rsync, openssh-client, procps, file,
@@ -396,7 +430,9 @@ ARG DSH_MODULES=/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deeps
 # bwrap and superagent variants (both FROM the -bwrap.N base): a non-setuid
 # bwrap the runtime user can execute (the runtime keeps no-new-privileges;
 # compose.bwrap.yaml has the security_opt values).
-# Every variant: CHROMIUM_FLAVOR matches (catches a swapped base pin).
+# Every variant: the base's CHROMIUM_FLAVOR matches (catches a swapped base pin;
+# superagent is built FROM BASE_BWRAP, which ships debian Chromium before the
+# superagent step below strips Chromium and the desktop stack).
 # Every variant: upstream ships gh and glab in /usr/local/bin (we no longer
 # install them; README "Developer tools" lists them with a *).
 # Every variant: upstream bundles @louisremi/dsh-always-on (its bundle patch is
@@ -433,20 +469,28 @@ RUN set -eux; \
       || { echo "PATCH GUARD: the base's dsh-always-on bundle patch no longer reads DSH_ALWAYS_ON; our DSH_ALWAYS_ON=1 would not switch it on" >&2; exit 1; }; \
     want_flavor=debian; [ "${VARIANT}" != ungoogled ] || want_flavor=ungoogled; \
     test "${CHROMIUM_FLAVOR:-}" = "${want_flavor}" \
-      || { echo "PATCH GUARD: VARIANT=${VARIANT} expects CHROMIUM_FLAVOR=${want_flavor}, base has '${CHROMIUM_FLAVOR:-}'" >&2; exit 1; }
+      || { echo "PATCH GUARD: VARIANT=${VARIANT} expects base CHROMIUM_FLAVOR=${want_flavor}, base has '${CHROMIUM_FLAVOR:-}'" >&2; exit 1; }
 
-# ---------- Superagent: the plugin and what its Executors need ----------------
+# ---------- Superagent: strip Chromium/desktop, add the plugin & git-lfs ------
 # VARIANT=superagent only (the other variants copy nothing and assert so).
 # Placed before the seed profile (which links /opt/dsh-superagent) and before
 # the independent tool copies below, so a fork bump never invalidates apt,
 # release binaries, npm CLIs, or the Python venv.
+# Chromium, chromium-docker and the Xvfb/noVNC desktop stack are removed here:
+# superagent Executors read untrusted issues/PRs, so the image ships no
+# --no-sandbox browser (issue #310; browsing comes from an optional isolated
+# sidecar, docs/superagent.md). This is not a guarantee that no browser can run:
+# an Executor can still download one into /workspace unless the egress overlay
+# blocks it.
 # git-lfs: the worker git configuration the plugin writes declares the LFS
 # filters (required), so a repository using LFS needs the binary.
 COPY --from=superagent --chown=root:root /out/ /
 # The import proves the packed plugin loads on this dsh with its production
 # dependencies and the runtime's SDK peers (an error would otherwise only show
 # at start).
-# hadolint ignore=DL3008
+# The purge list comes from dpkg-query through awk (dpkg-query exits 1 when a
+# name matches nothing, hence `|| true`; an empty list is caught by the guards) and is word-split on purpose.
+# hadolint ignore=DL3008,DL4006,SC2086
 RUN set -eux; \
     if [ "${VARIANT}" != superagent ]; then \
       if [ -e "${SUPERAGENT_PLUGIN_DIR}" ] || [ -e "${SUPERAGENT_DEFAULTS_DIR}" ]; then \
@@ -454,6 +498,22 @@ RUN set -eux; \
       fi; \
       exit 0; \
     fi; \
+    pkgs="$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'chromium*' novnc openbox websockify x11-utils x11vnc xterm xvfb 2>/dev/null | awk '$1 == "ii" { print $2 }')" || true; \
+    case " $(echo ${pkgs}) " in *" chromium "*) ;; \
+      *) echo "SUPERAGENT GUARD: the base no longer has the chromium package installed; re-read how upstream ships its browser before changing this purge (docs/maintenance/bump-upstream.md)" >&2; exit 1 ;; esac; \
+    apt-get purge --yes --auto-remove ${pkgs}; \
+    left="$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'chromium*' novnc openbox websockify x11vnc xvfb 2>/dev/null | awk '$1 == "ii" { print $2 }')" || true; \
+    test -z "${left}" || { echo "SUPERAGENT GUARD: packages still installed after the purge: ${left}" >&2; exit 1; }; \
+    rm -rf \
+      /usr/local/bin/chromium-docker \
+      /usr/local/bin/chrome \
+      /usr/local/bin/google-chrome \
+      /usr/local/bin/google-chrome-stable \
+      /usr/share/novnc; \
+    for b in chromium chromium-docker chrome google-chrome google-chrome-stable Xvfb x11vnc websockify openbox; do \
+      ! command -v "${b}" >/dev/null || { echo "SUPERAGENT GUARD: ${b} still present in superagent image" >&2; exit 1; }; \
+    done; \
+    test ! -e /usr/share/novnc || { echo "SUPERAGENT GUARD: /usr/share/novnc still present in superagent image" >&2; exit 1; }; \
     apt-get update; \
     apt-get install --yes --no-install-recommends git-lfs; \
     rm -rf /var/lib/apt/lists/*; \
@@ -528,10 +588,47 @@ COPY scripts/augmented-entrypoint /usr/local/bin/augmented-entrypoint
 
 # ---------- Model-facing instructions ---------------------------------------
 # dsh loads $DSH_HOME/AGENTS.md (the user's own) and then $DSH_AGENTS_HOME/AGENTS.md
-# as user-global instructions for every session. A read-only directory in the
-# image keeps the file in step with the image (a copy into mutable user memory
-# would go stale). Override DSH_AGENTS_HOME to use another directory.
-COPY agents/ /opt/deepseek-harness-augmented/agents/
+# as user-global instructions for every session. Read-only directories in the
+# image keep the file in step with the image (a copy into mutable user memory
+# would go stale). Desktop variants bake both the desktop copy (default) and
+# a headless copy (used when DSH_DESKTOP_ENABLED=0); superagent bakes only the
+# no-browser copy (no Chromium, no noVNC). augmented-entrypoint switches to the
+# headless copy when DSH_DESKTOP_ENABLED=0, and appends a sidecar Browser
+# section when DSH_BROWSER_CDP_URL is set. Override DSH_AGENTS_HOME to use
+# another directory. VARIANT=superagent also bakes
+# /opt/deepseek-harness-augmented/agents-friction (the no-browser AGENTS.md +
+# superagent/friction-log.md), opted into at runtime via
+# DSH_SUPERAGENT_FRICTION_LOGS=1 in augmented-entrypoint.
+COPY agents/ /tmp/agents-src/
+COPY scripts/augmented-render-agents.mjs /usr/local/lib/deepseek-harness-augmented/augmented-render-agents.mjs
+RUN set -eux; \
+    render=/usr/local/lib/deepseek-harness-augmented/augmented-render-agents.mjs; \
+    if [ "${VARIANT}" = superagent ]; then \
+      node "${render}" /tmp/agents-src/AGENTS.md /opt/deepseek-harness-augmented/agents/AGENTS.md --nobrowser; \
+    else \
+      node "${render}" /tmp/agents-src/AGENTS.md /opt/deepseek-harness-augmented/agents/AGENTS.md --desktop; \
+      node "${render}" /tmp/agents-src/AGENTS.md /opt/deepseek-harness-augmented/agents-headless/AGENTS.md --headless; \
+      chmod 0644 /opt/deepseek-harness-augmented/agents-headless/AGENTS.md; \
+    fi; \
+    chmod 0644 /opt/deepseek-harness-augmented/agents/AGENTS.md; \
+    rm -rf /tmp/agents-src
+# COPY + rm instead of a bind mount: a mount target would stay behind as an
+# empty directory in every variant.
+COPY --from=friction-log /out/ /tmp/friction-log/
+RUN set -eux; \
+    if [ "${VARIANT}" != superagent ]; then \
+      if [ -e /tmp/friction-log/friction-log.md ] || [ -e /opt/deepseek-harness-augmented/agents-friction ]; then \
+        echo "SUPERAGENT GUARD: VARIANT=${VARIANT} must not contain friction-log instructions" >&2; exit 1; \
+      fi; \
+      rm -rf /tmp/friction-log; \
+      exit 0; \
+    fi; \
+    test -s /tmp/friction-log/friction-log.md; \
+    install -d -m 0755 /opt/deepseek-harness-augmented/agents-friction; \
+    { cat /opt/deepseek-harness-augmented/agents/AGENTS.md; printf '\n'; cat /tmp/friction-log/friction-log.md; } \
+      > /opt/deepseek-harness-augmented/agents-friction/AGENTS.md; \
+    chmod 0644 /opt/deepseek-harness-augmented/agents-friction/AGENTS.md; \
+    rm -rf /tmp/friction-log
 
 # ---------- Persistent per-project TMPDIR -----------------------------------
 # bash sources $BASH_ENV before every dsh tool call; the script points TMPDIR
@@ -577,14 +674,14 @@ CMD ["web", "--patch", "/opt/deepseek-harness/plugins/dsh-always-on/cordis.patch
 ARG IMAGE_VERSION=dev
 ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.title="DeepSeek Harness, augmented (${VARIANT})" \
-      org.opencontainers.image.description="The ${VARIANT} variant of deepseek-harness-augmented: the upstream runzhliu/deepseek-harness image in the ...base label, with a SameSite=Lax session cookie, cross-site page loads admitted, developer tooling, pre-installed dsh plugins and a model-facing AGENTS.md; the superagent variant adds our dsh-superagent fork (...superagent.* labels)" \
-      org.opencontainers.image.source="https://github.com/louisremi/deepseek-harness-docker-augmented" \
-      org.opencontainers.image.url="https://github.com/louisremi/deepseek-harness-docker-augmented" \
+      org.opencontainers.image.description="The ${VARIANT} variant of dsh-software-factory: the upstream runzhliu/deepseek-harness image in the ...base label, with a SameSite=Lax session cookie, cross-site page loads admitted, developer tooling, pre-installed dsh plugins and a model-facing AGENTS.md; the superagent variant adds our dsh-superagent fork (...superagent.* labels)" \
+      org.opencontainers.image.source="https://github.com/louisremi/dsh-software-factory" \
+      org.opencontainers.image.url="https://github.com/louisremi/dsh-software-factory" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.revision="${IMAGE_REVISION}" \
       io.github.louisremi.deepseek-harness-augmented.variant="${VARIANT}" \
-      io.github.louisremi.deepseek-harness-augmented.patches="samesite-lax,cross-site-page-loads"
+      io.github.louisremi.deepseek-harness-augmented.patches="samesite-lax,cross-site-page-loads,job-output-wait-visibility"
 
 # The superagent variant also labels the fork commit it contains. A stage of
 # its own, after everything else, so a fork bump only changes this image
@@ -594,6 +691,15 @@ FROM augmented AS labels-default
 FROM augmented AS labels-bwrap
 FROM augmented AS labels-ungoogled
 FROM augmented AS labels-superagent
+# Chromium, chromium-docker and the desktop stack were removed above: disable
+# the desktop stack by default and clear the base's dead browser env pointers.
+ENV DSH_DESKTOP_ENABLED=0 \
+    CHROMIUM_FLAVOR=none \
+    CHROME_BIN= \
+    CHROME_PATH= \
+    BROWSER= \
+    PUPPETEER_EXECUTABLE_PATH= \
+    DISPLAY=
 ARG SUPERAGENT_REVISION
 ARG SUPERAGENT_SHA256
 LABEL io.github.louisremi.deepseek-harness-augmented.superagent.source="https://github.com/louisremi/dsh-superagent-prototype" \

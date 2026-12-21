@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entrypoint of louisremi/deepseek-harness-augmented: seed the `web` profile,
+# Entrypoint of louisremi/dsh-software-factory: seed the `web` profile,
 # resolve optional file-backed secrets and declarative Superagent setup, then
 # hand over to upstream's entrypoint unchanged.
 #
@@ -14,11 +14,16 @@
 # one seeded from DSH_SUPERAGENT_* / DSH_SUPERAGENT_SEED_FILE; an existing
 # state directory is never touched. An existing profile that does not enable
 # the plugin is another Harness's home: the container refuses to start (and
-# still never edits it).
+# still never edits it). Opt-in DSH_SUPERAGENT_FRICTION_LOGS (superagent only)
+# points DSH_AGENTS_HOME at the baked agents-friction directory.
 set -eu
 
 seed=/opt/deepseek-harness-augmented/seed
 plugins=/opt/deepseek-harness-augmented/dsh-plugins.json
+agents_default=/opt/deepseek-harness-augmented/agents
+agents_headless=/opt/deepseek-harness-augmented/agents-headless
+default_agents_home=/opt/deepseek-harness-augmented/agents
+friction_agents_home=/opt/deepseek-harness-augmented/agents-friction
 superagent_defaults=/opt/deepseek-harness-augmented/superagent/orchestrator.sqlite
 superagent_seed_cli=/opt/dsh-superagent/lib/seed.js
 home="${DSH_HOME:-/home/node/.dsh}"
@@ -45,6 +50,22 @@ is_info_cmd() {
   done
   return 1
 }
+
+# Superagent removes Chromium, chromium-docker and the Xvfb/noVNC desktop
+# stack, so the desktop cannot be switched on; force 0 when unset so upstream's
+# entrypoint never defaults to 1. Checked before anything is seeded, so a
+# refusal leaves the home untouched; the usual "off" spellings are accepted.
+if ! is_info_cmd "$@" && [ -e "${superagent_defaults}" ]; then
+  case "${DSH_DESKTOP_ENABLED:-0}" in
+    0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) ;;
+    *)
+      echo "augmented: refusing to start: DSH_DESKTOP_ENABLED=${DSH_DESKTOP_ENABLED} is not supported on the superagent image (Chromium and the desktop stack are removed; use an isolated browser sidecar instead, see docs/superagent.md)" >&2
+      exit 1
+      ;;
+  esac
+  DSH_DESKTOP_ENABLED=0
+  export DSH_DESKTOP_ENABLED
+fi
 
 # The seed pins pnpm's store at the build's Harness home (/home/node/.dsh).
 # Seeded into another DSH_HOME, point the profile at the store copied next to
@@ -295,6 +316,124 @@ if ! is_info_cmd "$@"; then
     _dsh_secret_cr _dsh_secret_lf deepseek_key_from_file
 fi
 
+# Opt-in friction-log mode (superagent variant only): switches DSH_AGENTS_HOME
+# to the baked agents-friction directory so agents file sanitized harness
+# friction logs on louisremi/dsh-software-factory. Toggleable across restarts
+# even on existing volumes.
+if ! is_info_cmd "$@" && [ -n "${DSH_SUPERAGENT_FRICTION_LOGS:-}" ]; then
+  if [ ! -f "${friction_agents_home}/AGENTS.md" ]; then
+    # Other variants ignore the variable whatever its value, so a shared .env
+    # never stops them from starting.
+    echo "augmented: warning: DSH_SUPERAGENT_FRICTION_LOGS is only supported in the superagent variant; ignoring" >&2
+  else
+    _friction_mode=""
+    case "${DSH_SUPERAGENT_FRICTION_LOGS}" in
+      1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) _friction_mode=on ;;
+      0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]) _friction_mode=off ;;
+      *)
+        echo "augmented: DSH_SUPERAGENT_FRICTION_LOGS must be a boolean (1/true/yes or 0/false/no), got '${DSH_SUPERAGENT_FRICTION_LOGS}'" >&2
+        exit 1
+        ;;
+    esac
+    if [ "${_friction_mode}" = on ]; then
+      # Compare without trailing slashes: `.../agents/` is the default path.
+      _friction_cur="${DSH_AGENTS_HOME-}"
+      while [ "${_friction_cur}" != "${_friction_cur%/}" ]; do _friction_cur="${_friction_cur%/}"; done
+      if [ -n "${DSH_AGENTS_HOME+x}" ] && [ "${_friction_cur}" != "${default_agents_home}" ]; then
+        echo "augmented: DSH_SUPERAGENT_FRICTION_LOGS cannot be combined with a custom DSH_AGENTS_HOME (${DSH_AGENTS_HOME}); unset DSH_AGENTS_HOME or disable DSH_SUPERAGENT_FRICTION_LOGS" >&2
+        exit 1
+      fi
+      DSH_AGENTS_HOME="${friction_agents_home}"
+      export DSH_AGENTS_HOME
+      echo "augmented: friction-log mode enabled (DSH_AGENTS_HOME=${DSH_AGENTS_HOME}); agents may file sanitized friction logs on louisremi/dsh-software-factory" >&2
+    fi
+    unset _friction_mode _friction_cur
+  fi
+fi
+
+if ! is_info_cmd "$@"; then
+  # Model-facing AGENTS.md, composed last so it sees friction-log mode: keep
+  # the image's default when desktop is on, or if the user overrode
+  # DSH_AGENTS_HOME. When DSH_DESKTOP_ENABLED=0, serve the headless copy (no
+  # local Chromium/noVNC section), or the friction-log copy (already headless
+  # on the superagent image) when that mode switched DSH_AGENTS_HOME, and
+  # append a sidecar Browser section only when DSH_BROWSER_CDP_URL is set.
+  if [ "${DSH_DESKTOP_ENABLED:-1}" = 0 ] && { [ "${DSH_AGENTS_HOME:-}" = "${agents_default}" ] || [ "${DSH_AGENTS_HOME:-}" = "${friction_agents_home}" ]; }; then
+    agents_base=""
+    if [ "${DSH_AGENTS_HOME:-}" = "${friction_agents_home}" ]; then
+      agents_base="${friction_agents_home}"
+    elif [ -f "${agents_headless}/AGENTS.md" ]; then
+      agents_base="${agents_headless}"
+    elif [ -f "${agents_default}/AGENTS.md" ]; then
+      agents_base="${agents_default}"
+    fi
+    if [ -n "${agents_base}" ]; then
+      if [ -n "${DSH_BROWSER_CDP_URL:-}" ]; then
+        if ! node -e '
+          const raw = process.env.DSH_BROWSER_CDP_URL || ""
+          if (/[\s\x00-\x1f\x7f`"\x27<>]/.test(raw)) process.exit(1)
+          let u
+          try { u = new URL(raw) } catch { process.exit(1) }
+          if (!["http:", "https:", "ws:", "wss:"].includes(u.protocol) || !u.hostname) process.exit(1)
+        '; then
+          echo "augmented: invalid DSH_BROWSER_CDP_URL (expected a single-line http/https/ws/wss URL without whitespace or quotes)" >&2
+          exit 1
+        fi
+        # A fixed path, replaced on every start: a restart of a container whose
+        # /tmp is not a tmpfs must not pile up one directory per start.
+        agents_runtime=/tmp/dsh-augmented-agents
+        if [ -e "${agents_runtime}" ]; then
+          chmod -R u+w "${agents_runtime}" 2>/dev/null || true
+          rm -rf "${agents_runtime}"
+        fi
+        mkdir -m 0700 "${agents_runtime}"
+        {
+          cat "${agents_base}/AGENTS.md"
+          printf '\n## Browser sidecar\n\n'
+          printf '%s\n' "- An isolated browser sidecar is reachable over the Chrome DevTools Protocol"
+          printf '%s\n' "  at \`${DSH_BROWSER_CDP_URL}\`."
+          printf '%s\n' "- Connect from Playwright with \`connectOverCDP(\"${DSH_BROWSER_CDP_URL}\")\`"
+          printf '%s\n' "  (Node) or \`connect_over_cdp(\"${DSH_BROWSER_CDP_URL}\")\` (Python)."
+          printf '%s\n' "- The browser runs in a separate container, so \`localhost\` inside it is the"
+          printf '%s\n' "  sidecar, not this container. To open a server started here, bind it to"
+          printf '%s\n' "  \`0.0.0.0\` and navigate the browser to this container's IP on the shared"
+          printf '%s\n' "  browser network (check \`ip -4 addr\`)."
+          printf '%s\n' "- Dev servers that restrict cross-origin dev requests (such as Next.js"
+          printf '%s\n' "  \`allowedDevOrigins\`, which blocks \`/_next/*\` and leaves SSR pages"
+          printf '%s\n' "  unhydrated, or Vite \`server.allowedHosts\`) may reject requests via a"
+          printf '%s\n' "  container IP or name. Prefer a production build/server (e.g."
+          printf '%s\n' "  \`next build && next start\`) for screenshots and UI checks; if dev mode is"
+          printf '%s\n' "  required, temporarily allow the container IP and revert the config before"
+          printf '%s\n' "  committing."
+          # The DevTools `Host` check only matters for an http(s) URL naming a
+          # host (an IP literal or localhost always passes).
+          cdp_host="${DSH_BROWSER_CDP_URL#*://}"; cdp_host="${cdp_host%%/*}"; cdp_host="${cdp_host%%:*}"
+          case "${DSH_BROWSER_CDP_URL}" in
+            http://*|https://*)
+              case "${cdp_host}" in
+                ''|localhost|\[*) ;;
+                *[!0-9.]*)
+                  printf '%s\n' "- If the connection is refused because of the \`Host\` header (Chromium's"
+                  printf '%s\n' "  DevTools server rejects DNS names), resolve the host name to an IP address"
+                  printf '%s\n' "  first and connect to that address with the same port."
+                  ;;
+              esac
+              ;;
+          esac
+        } > "${agents_runtime}/AGENTS.md"
+        chmod 0444 "${agents_runtime}/AGENTS.md"
+        chmod 0500 "${agents_runtime}"
+        DSH_AGENTS_HOME="${agents_runtime}"
+        export DSH_AGENTS_HOME
+      elif [ "${agents_base}" != "${DSH_AGENTS_HOME:-}" ]; then
+        DSH_AGENTS_HOME="${agents_base}"
+        export DSH_AGENTS_HOME
+      fi
+    fi
+    unset agents_base agents_runtime cdp_host
+  fi
+fi
+
 # Superagent declarative setup: gh authentication, repository clone, initial
 # orchestrator.sqlite seeding, and default workspace handoff.
 if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; then
@@ -316,12 +455,10 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
   # GH_TOKEN / GITHUB_TOKEN from worker environments, so credentials must live
   # in $GH_CONFIG_DIR/hosts.yml. Rotate when the secret's SHA-256 changes;
   # leave a manual `gh auth login` (no marker) untouched.
-  if [ -n "${DSH_SUPERAGENT_GH_TOKEN_FILE:-}" ] && [ -n "${DSH_SUPERAGENT_GH_TOKEN:-}" ]; then
-    echo "augmented: both DSH_SUPERAGENT_GH_TOKEN and DSH_SUPERAGENT_GH_TOKEN_FILE are set; set only one" >&2
+  if [ -n "${DSH_SUPERAGENT_GH_TOKEN:-}" ]; then
+    echo "augmented: DSH_SUPERAGENT_GH_TOKEN has been removed; move the token to a file and set DSH_SUPERAGENT_GH_TOKEN_FILE (see compose.superagent.yaml)" >&2
     exit 1
   fi
-  gh_token_mode=""
-  gh_token_hash=""
   if [ -n "${DSH_SUPERAGENT_GH_TOKEN_FILE:-}" ]; then
     if [ ! -f "${DSH_SUPERAGENT_GH_TOKEN_FILE}" ] || [ ! -r "${DSH_SUPERAGENT_GH_TOKEN_FILE}" ]; then
       echo "augmented: DSH_SUPERAGENT_GH_TOKEN_FILE (${DSH_SUPERAGENT_GH_TOKEN_FILE}) is missing or unreadable" >&2
@@ -331,14 +468,7 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
       echo "augmented: DSH_SUPERAGENT_GH_TOKEN_FILE (${DSH_SUPERAGENT_GH_TOKEN_FILE}) is empty" >&2
       exit 1
     fi
-    gh_token_mode="file"
     gh_token_hash="$(tr -d '\r\n' < "${DSH_SUPERAGENT_GH_TOKEN_FILE}" | sha256sum | awk '{print $1}')"
-  elif [ -n "${DSH_SUPERAGENT_GH_TOKEN:-}" ]; then
-    gh_token_mode="env"
-    gh_token_hash="$(printf '%s' "${DSH_SUPERAGENT_GH_TOKEN}" | tr -d '\r\n' | sha256sum | awk '{print $1}')"
-  fi
-
-  if [ -n "${gh_token_mode}" ]; then
     gh_marker="${gh_dir}/.augmented-token-sha256"
     need_gh_login=0
     if [ ! -e "${gh_dir}/hosts.yml" ]; then
@@ -354,15 +484,9 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
       mkdir -p "${gh_dir}"
       chmod 0700 "${gh_dir}" 2>/dev/null || true
       gh_login_ok=1
-      if [ "${gh_token_mode}" = file ]; then
-        tr -d '\r\n' < "${DSH_SUPERAGENT_GH_TOKEN_FILE}" \
-          | GH_TOKEN='' GITHUB_TOKEN='' XDG_STATE_HOME="${sa_xdg_state}" gh auth login --hostname github.com --git-protocol https --with-token \
-          || gh_login_ok=0
-      else
-        printf '%s' "${DSH_SUPERAGENT_GH_TOKEN}" | tr -d '\r\n' \
-          | GH_TOKEN='' GITHUB_TOKEN='' XDG_STATE_HOME="${sa_xdg_state}" gh auth login --hostname github.com --git-protocol https --with-token \
-          || gh_login_ok=0
-      fi
+      tr -d '\r\n' < "${DSH_SUPERAGENT_GH_TOKEN_FILE}" \
+        | GH_TOKEN='' GITHUB_TOKEN='' XDG_STATE_HOME="${sa_xdg_state}" gh auth login --hostname github.com --git-protocol https --with-token \
+        || gh_login_ok=0
       if [ "${gh_login_ok}" != 1 ]; then
         echo "augmented: gh could not log in with the Superagent's GitHub token (its error is above); not starting. Check the network, or use a classic personal access token with the repo, read:org and notifications scopes (gh requires read:org; the GitHub Source reads notifications, which fine-grained tokens cannot). The next start retries." >&2
         exit 1
@@ -446,6 +570,24 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
     sa_auto_clone="$(printf '%s\n' "${sa_fields}" | sed -n 3p)"
     sa_has_config="$(printf '%s\n' "${sa_fields}" | sed -n 4p)"
   }
+  # Sign-in users may also request work. When "Login with GitHub" is on
+  # (DSH_GITHUB_AUTH_CLIENT_ID), a fresh state is seeded with the sign-in
+  # allowlist as the GitHub Source's allowed senders, unless the operator set
+  # DSH_SUPERAGENT_GITHUB_ALLOWED (or a seed file, which an env value would
+  # override). Safe direction: a signed-in user is an owner and could do
+  # more than request work. Pinned `login:id` entries pass through: the
+  # Superagent pins the numeric id too (fork v0.1.0-augmented.4). As with any
+  # allowed sender plus a repository, this enables the GitHub Source and
+  # starts unpaused (docs/superagent.md). Existing state is never touched.
+  if [ "${sa_fresh}" = 1 ] && [ "${DSH_AUGMENTED_SEED:-1}" != 0 ] \
+    && [ -n "${DSH_GITHUB_AUTH_CLIENT_ID:-}" ] && [ -z "${DSH_SUPERAGENT_SEED_FILE:-}" ] \
+    && [ -z "$(printf '%s' "${DSH_SUPERAGENT_GITHUB_ALLOWED:-}" | tr -d '[:space:],')" ]; then
+    sa_signin_logins="$(printf '%s' "${DSH_GITHUB_AUTH_ALLOWED_USERS:-}" | tr -s ',[:space:]' '\n' | sed -e '/^$/d' | paste -sd, -)"
+    if [ -n "${sa_signin_logins}" ]; then
+      export DSH_SUPERAGENT_GITHUB_ALLOWED="${sa_signin_logins}"
+      echo "augmented: DSH_SUPERAGENT_GITHUB_ALLOWED defaults to the GitHub sign-in allowlist (${sa_signin_logins})" >&2
+    fi
+  fi
   # DSH_AUGMENTED_SEED=0 seeds nothing: no declarative settings, no clone, no
   # database (the gh login above still applies).
   if [ "${DSH_AUGMENTED_SEED:-1}" = 0 ]; then
@@ -494,7 +636,7 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
       if [ -e "${gh_dir}/hosts.yml" ]; then
         sa_reason="could not clone ${sa_repository} into ${sa_repo_dir}; check the agent account's access to the repository, and the network"
       else
-        sa_reason="could not clone ${sa_repository} into ${sa_repo_dir}; gh is not logged in, so a private repository needs DSH_SUPERAGENT_GH_TOKEN_FILE (or DSH_SUPERAGENT_GH_TOKEN); otherwise check the network"
+        sa_reason="could not clone ${sa_repository} into ${sa_repo_dir}; gh is not logged in, so a private repository needs DSH_SUPERAGENT_GH_TOKEN_FILE; otherwise check the network"
       fi
       return 1
     fi
@@ -533,12 +675,12 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
     if mkdir -p "${home}/state" && mkdir -m 0700 "${seed_stage}"; then
       if [ "${sa_has_config}" = 1 ]; then
         if [ -n "${seed_json_arg}" ]; then
-          node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --seed-json "${seed_json_arg}" && seed_ok=1 || true
+          if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --seed-json "${seed_json_arg}"; then seed_ok=1; fi
         else
-          node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" && seed_ok=1 || true
+          if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite"; then seed_ok=1; fi
         fi
       else
-        cp "${superagent_defaults}" "${seed_stage}/orchestrator.sqlite" && seed_ok=1 || true
+        if cp "${superagent_defaults}" "${seed_stage}/orchestrator.sqlite"; then seed_ok=1; fi
       fi
     fi
     if [ "${seed_ok}" = 1 ] \
