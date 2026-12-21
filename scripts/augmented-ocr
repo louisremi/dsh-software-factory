@@ -1,0 +1,42 @@
+#!/bin/sh
+# shellcheck shell=sh
+# Wrapper for the `ocr` binary (baked at /usr/local/lib/deepseek-harness-augmented/ocr).
+# ocr stores review sessions under $OCR_HOME/sessions. In a deployment that
+# mounts its config at /opt/ocr (docs/install.md, "Native `ocr review`"),
+# $OCR_HOME is read-only for the agent: dsh's sandbox makes everything outside
+# the project read-only, so every native review ended with
+# `finalize session: ... read-only file system` and had no session to
+# list, resume, export or compare (issue #400). ocr has no separate sessions
+# setting, so when $OCR_HOME cannot be written and $TMPDIR is the per-project
+# one (scripts/augmented-bash-env), this runs ocr with
+# OCR_HOME=$TMPDIR/ocr-home: a writable directory next to the project's other
+# scratch files (git-ignored, persistent) whose entries (config.json...) are
+# symlinks to the real $OCR_HOME. Anything else, including a writable
+# $OCR_HOME, no $OCR_HOME, or a /tmp TMPDIR, runs ocr unchanged.
+real=/usr/local/lib/deepseek-harness-augmented/ocr
+
+writable() {
+  # Landlock does not answer access(2): prove it by creating a file.
+  p=$(mktemp "$1/.ocr-probe.XXXXXX" 2>/dev/null) || return 1
+  rm -f "$p"
+}
+
+relocate() {
+  case "${OCR_HOME:-}" in /*) ;; *) return 1 ;; esac
+  case "${TMPDIR:-}" in /tmp | /tmp/*) return 1 ;; /*) ;; *) return 1 ;; esac
+  [ -d "$OCR_HOME" ] && [ -d "$TMPDIR" ] && [ ! -L "$TMPDIR/ocr-home" ] || return 1
+  ! writable "$OCR_HOME" || return 1
+  home="$TMPDIR/ocr-home"
+  mkdir -p "$home" 2>/dev/null && writable "$home" || return 1
+  for f in "$OCR_HOME"/* "$OCR_HOME"/.[!.]*; do
+    [ -e "$f" ] || continue
+    n=${f##*/}
+    [ "$n" = sessions ] && continue
+    [ -e "$home/$n" ] || [ -L "$home/$n" ] || ln -s "$f" "$home/$n" 2>/dev/null
+  done
+  OCR_HOME=$home
+  export OCR_HOME
+}
+
+relocate || :
+exec "$real" "$@"

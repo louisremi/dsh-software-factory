@@ -281,15 +281,19 @@ The values come from what you gave dsh:
   exists in the container. A `docker compose up` that failed (for instance
   on a `content:` config) leaves a container that a later `up -d` starts
   as it is, without the config: run `docker compose up -d --force-recreate`.
-- **`ocr review` exits with status 1** even when the review succeeds. `ocr`
-  saves each review session under `$OCR_HOME/sessions`, and nothing an
-  agent runs can write there: dsh's sandbox makes every path outside the
-  project read-only, a `tmpfs` at that path included. After the results and
-  the `Review complete:` line, `ocr` prints
-  `finalize session: create session writer: create session dir: … read-only file system`.
-  The findings are complete: read that summary line, not the exit status.
-  Without a saved session, `ocr session` and `ocr review --resume` have
-  nothing to work with.
+- **Sessions are saved in the project.** `ocr` keeps each review session under
+  `$OCR_HOME/sessions`, and nothing an agent runs can write to `/opt/ocr`
+  (dsh's sandbox makes every path outside the project read-only, a `tmpfs`
+  included). The image's `ocr` is a small wrapper
+  ([`scripts/augmented-ocr`](../scripts/augmented-ocr)): when `OCR_HOME`
+  cannot be written and `TMPDIR` is the per-project one (see
+  [Your own `BASH_ENV`, and `TMPDIR`](#your-own-bash_env-and-tmpdir)), it
+  runs `ocr` with `OCR_HOME=$TMPDIR/ocr-home`, whose entries (`config.json`)
+  link to the real folder. Sessions then persist with the project, in its
+  git-ignored `.tmp`, and `ocr session list`, `ocr review --resume`,
+  `ocr session export` and `ocr session compare` work. Outside the sandbox
+  (`docker compose exec`), a writable `OCR_HOME`, or no `OCR_HOME`, `ocr` runs
+  unchanged. `ocr config set` still cannot change the mounted config.
 - Behind the Superagent's egress allowlist
   ([compose.superagent-egress.yaml](../compose.superagent-egress.yaml)), the
   provider's host must be allowed, as it already is for dsh.
