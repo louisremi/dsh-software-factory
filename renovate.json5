@@ -126,6 +126,20 @@
       ],
     },
     {
+      description: 'Docker-in-Docker sidecar, digest-only refresh: no release-age delay, merge when green',
+      matchManagers: ['docker-compose'],
+      matchPackageNames: ['docker', 'library/docker', 'docker.io/library/docker'],
+      matchUpdateTypes: ['digest'],
+      // Docker Hub rebuilds docker:29.x-dind in place (new digest, same tag,
+      // same Docker version) and `static-check --online` fails on every PR until
+      // the pin follows (#371, #401). The tag is unchanged, so the 2-day
+      // supply-chain buffer buys nothing here; the full `validate` + `images`
+      // gate (incl. the Kata smoke test) still applies. Tag/version bumps keep
+      // the default delay and rules.
+      minimumReleaseAge: null,
+      automerge: true,
+    },
+    {
       description: 'Upstream DSH images: one PR for all three variant pins (same upstream release), every revision incl. alpha/rc, pinned by digest, no delay',
       matchDatasources: ['docker'],
       matchPackageNames: ['runzhliu/deepseek-harness'],
