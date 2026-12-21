@@ -1,0 +1,52 @@
+#!/bin/sh
+# shellcheck shell=sh
+# Wrapper for the `ocr` binary (baked at /usr/local/lib/deepseek-harness-augmented/ocr).
+# ocr stores review sessions under $OCR_HOME/sessions. In a deployment that
+# mounts its config at /opt/ocr (docs/install.md, "Native `ocr review`"),
+# $OCR_HOME is read-only for the agent: dsh's sandbox makes everything outside
+# the project read-only, so every native review ended with
+# `finalize session: ... read-only file system` and had no session to
+# list, resume, export or compare (issue #400). ocr has no separate sessions
+# setting, so when $OCR_HOME cannot be written and $TMPDIR is the per-project
+# one (scripts/augmented-bash-env), this runs ocr with
+# OCR_HOME=$TMPDIR/ocr-home: a writable directory next to the project's other
+# scratch files (git-ignored, persistent) whose entries (config.json...) are
+# symlinks to the real $OCR_HOME. Anything else, including a writable
+# $OCR_HOME, no $OCR_HOME, or a /tmp TMPDIR, runs ocr unchanged.
+real=/usr/local/lib/deepseek-harness-augmented/ocr
+
+writable() {
+  # Landlock does not answer access(2): prove it by creating a file.
+  p=$(mktemp "$1/.ocr-probe.XXXXXX" 2>/dev/null) || return 1
+  rm -f "$p"
+}
+
+relocate() {
+  ocr_home=${OCR_HOME:-}
+  while [ "${ocr_home%/}" != "$ocr_home" ]; do ocr_home=${ocr_home%/}; done
+  case "$ocr_home" in /?*) ;; *) return 1 ;; esac
+
+  tmpdir=${TMPDIR:-}
+  while [ "${tmpdir%/}" != "$tmpdir" ]; do tmpdir=${tmpdir%/}; done
+  case "$tmpdir" in /tmp | /tmp/*) return 1 ;; /?*) ;; *) return 1 ;; esac
+
+  [ -d "$ocr_home" ] && [ -d "$tmpdir" ] && [ ! -L "$tmpdir/ocr-home" ] || return 1
+  ! writable "$ocr_home" || return 1
+  home="$tmpdir/ocr-home"
+  mkdir -p "$home" 2>/dev/null && writable "$home" || return 1
+  for f in "$ocr_home"/* "$ocr_home"/.[!.]*; do
+    [ -e "$f" ] || continue
+    n=${f##*/}
+    [ "$n" = sessions ] && continue
+    if [ -L "$home/$n" ]; then
+      [ "$(readlink "$home/$n" 2>/dev/null)" = "$f" ] || ln -sfn "$f" "$home/$n" 2>/dev/null
+    elif [ ! -e "$home/$n" ]; then
+      ln -s "$f" "$home/$n" 2>/dev/null
+    fi
+  done
+  OCR_HOME=$home
+  export OCR_HOME
+}
+
+relocate || :
+exec "$real" "$@"

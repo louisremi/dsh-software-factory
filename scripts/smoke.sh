@@ -268,6 +268,33 @@ run '
 ' >/dev/null || fail "ocr delegate mode"
 pass "ocr delegate preview/rule work under the hardened runtime (read-only rootfs, noexec /tmp), no config writes"
 
+# The ocr wrapper (scripts/augmented-ocr, issue #400): with a read-only
+# $OCR_HOME and a per-project TMPDIR, ocr runs with a writable OCR_HOME under
+# $TMPDIR whose config.json links to the real one (and refreshes the link if
+# $OCR_HOME moves); a writable $OCR_HOME or /tmp TMPDIR is left alone.
+run '
+  set -e
+  export HOME=/tmp
+  p=/workspace/ocr-wrap-smoke; rm -rf "$p"; mkdir -p "$p/.tmp"
+  ro=$(mktemp -d); printf "{}\n" > "$ro/config.json"; chmod 0555 "$ro"
+  ro2=$(mktemp -d); printf "{}\n" > "$ro2/config.json"; chmod 0555 "$ro2"
+  rw=$(mktemp -d); printf "{}\n" > "$rw/config.json"
+
+  OCR_HOME="$rw" TMPDIR="$p/.tmp" ocr session list --repo "$p" --json >/dev/null
+  test ! -e "$p/.tmp/ocr-home"
+  OCR_HOME="$ro" TMPDIR=/tmp ocr session list --repo "$p" --json >/dev/null
+  test ! -e "$p/.tmp/ocr-home"
+
+  OCR_HOME="$ro" TMPDIR="$p/.tmp" ocr session list --repo "$p" --json >/dev/null
+  test "$(readlink "$p/.tmp/ocr-home/config.json")" = "$ro/config.json"
+
+  OCR_HOME="$ro2" TMPDIR="$p/.tmp" ocr session list --repo "$p" --json >/dev/null
+  test "$(readlink "$p/.tmp/ocr-home/config.json")" = "$ro2/config.json"
+
+  rm -rf "$p" "$rw"; chmod 0755 "$ro" "$ro2"; rm -rf "$ro" "$ro2"
+' >/dev/null || fail "ocr wrapper relocation checks failed"
+pass "ocr wrapper relocates a read-only OCR_HOME under the per-project TMPDIR and leaves writable ones alone"
+
 # Every command the model-facing AGENTS.md promises must resolve.
 mapfile -t promised < <(sed -n '/^<!-- commands:/,/^<!-- \/commands -->/p' "${root}/agents/AGENTS.md" \
   | grep -oE '`[^` ]+`' | tr -d '`' | sort -u)
