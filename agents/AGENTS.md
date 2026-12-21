@@ -73,6 +73,12 @@ Prefer these to writing ad-hoc scripts. Check versions with `--version`.
   `finalize session: … read-only file system` because it cannot save its
   session from your sandbox: that error is expected, and the findings above
   the `Review complete:` line are valid.
+- If `OCR_HOME` is set (a deployment's `ocr` setup usually points it at a
+  folder holding the provisioned `config.json`, such as `/opt/ocr`), never
+  override or unset it, not even to keep review artifacts out of the
+  checkout. `ocr delegate` keeps working without it, but native `ocr review`
+  reads its LLM endpoint from `$OCR_HOME/config.json` and fails with
+  `no valid LLM endpoint configured` once it points elsewhere.
 - Use `tmux` for long-running tasks you need to keep alive while you work.
 - Do not pipe long or background commands through `tail` (e.g. `cmd | tail -50`):
   `tail` buffers all output until the command exits, hiding live progress. The
