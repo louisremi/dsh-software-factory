@@ -657,8 +657,9 @@ ENV DSH_ALWAYS_ON=1
 # ---------- Manifest (drives "publish only when something changed") --------
 COPY scripts/write-manifest.sh /usr/local/lib/deepseek-harness-augmented/write-manifest.sh
 RUN set -eux; \
-    chmod 0755 /usr/local/bin/augmented-entrypoint /usr/local/lib/deepseek-harness-augmented/write-manifest.sh; \
+    chmod 0755 /usr/local/bin/augmented-entrypoint /usr/local/bin/ocr /usr/local/lib/deepseek-harness-augmented/write-manifest.sh; \
     sh -n /usr/local/bin/augmented-entrypoint; \
+    sh -n /usr/local/bin/ocr; \
     chmod 0644 "${BASH_ENV}"; \
     bash -n "${BASH_ENV}"; \
     base_variant="${VARIANT}"; [ "${VARIANT}" != superagent ] || base_variant=bwrap; \

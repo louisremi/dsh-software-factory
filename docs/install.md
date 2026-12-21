@@ -292,7 +292,9 @@ The values come from what you gave dsh:
   link to the real folder. Sessions then persist with the project, in its
   git-ignored `.tmp`, and `ocr session list`, `ocr review --resume`,
   `ocr session export` and `ocr session compare` work. Outside the sandbox
-  (`docker compose exec`), a writable `OCR_HOME`, or no `OCR_HOME`, `ocr` runs
+  (`docker compose exec`, where `TMPDIR` is unset — pass
+  `OCR_HOME=/workspace/<project>/.tmp/ocr-home` to inspect a project's saved
+  sessions from there), a writable `OCR_HOME`, or no `OCR_HOME`, `ocr` runs
   unchanged. `ocr config set` still cannot change the mounted config.
 - Behind the Superagent's egress allowlist
   ([compose.superagent-egress.yaml](../compose.superagent-egress.yaml)), the
