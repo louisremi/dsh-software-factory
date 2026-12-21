@@ -578,7 +578,10 @@ COPY --from=tools-npm --chown=root:root /opt/devtools/npm /opt/devtools/npm
 COPY --from=tool-yq --chown=root:root /tmp/out/yq /usr/local/bin/yq
 COPY --from=tool-fzf --chown=root:root /tmp/out/fzf /usr/local/bin/fzf
 COPY --from=tool-atuin --chown=root:root /tmp/out/atuin /usr/local/bin/atuin
-COPY --from=tool-ocr --chown=root:root /tmp/out/ocr /usr/local/bin/ocr
+# ocr runs through a wrapper that gives it a writable sessions location when
+# $OCR_HOME is read-only (scripts/augmented-ocr, issue #400).
+COPY --from=tool-ocr --chown=root:root /tmp/out/ocr /usr/local/lib/deepseek-harness-augmented/ocr
+COPY --chown=root:root scripts/augmented-ocr /usr/local/bin/ocr
 
 # ---------- Entrypoint wrapper ----------------------------------------------
 # Seeds the profile (above), then execs upstream's entrypoint unchanged.
@@ -654,8 +657,9 @@ ENV DSH_ALWAYS_ON=1
 # ---------- Manifest (drives "publish only when something changed") --------
 COPY scripts/write-manifest.sh /usr/local/lib/deepseek-harness-augmented/write-manifest.sh
 RUN set -eux; \
-    chmod 0755 /usr/local/bin/augmented-entrypoint /usr/local/lib/deepseek-harness-augmented/write-manifest.sh; \
+    chmod 0755 /usr/local/bin/augmented-entrypoint /usr/local/bin/ocr /usr/local/lib/deepseek-harness-augmented/write-manifest.sh; \
     sh -n /usr/local/bin/augmented-entrypoint; \
+    sh -n /usr/local/bin/ocr; \
     chmod 0644 "${BASH_ENV}"; \
     bash -n "${BASH_ENV}"; \
     base_variant="${VARIANT}"; [ "${VARIANT}" != superagent ] || base_variant=bwrap; \

@@ -40,7 +40,7 @@ grep -o 'deepseek-harness-augmented: job_output wait visibility' "${tool_jobs_js
 sha256sum "${auth_token_js}" "${client_conn_js}" "${tool_jobs_js}"
 
 section "runtime scripts"
-sha256sum /usr/local/bin/augmented-entrypoint /opt/deepseek-harness-augmented/augmented-bash-env
+sha256sum /usr/local/bin/augmented-entrypoint /opt/deepseek-harness-augmented/augmented-bash-env /usr/local/bin/ocr
 
 section "model-facing instructions"
 printf 'DSH_AGENTS_HOME=%s\n' "${DSH_AGENTS_HOME:-}"

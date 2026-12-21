@@ -1163,11 +1163,12 @@ else
   skip_or_strict "hadolint not installed"
 fi
 if command -v shellcheck >/dev/null 2>&1; then
-  check "shellcheck" shellcheck -x scripts/*.sh scripts/augmented-entrypoint scripts/augmented-bash-env dind/dind-guard.sh dind/dind-kata-entrypoint.sh
+  check "shellcheck" shellcheck -x scripts/*.sh scripts/augmented-entrypoint scripts/augmented-bash-env scripts/augmented-ocr dind/dind-guard.sh dind/dind-kata-entrypoint.sh
 else
   skip_or_strict "shellcheck not installed"
 fi
 check "augmented-bash-env parses (bash -n)" bash -n scripts/augmented-bash-env
+check "augmented-ocr parses (sh -n)" sh -n scripts/augmented-ocr
 check "refresh-checksums.py compiles" python3 -m py_compile scripts/refresh-checksums.py
 check "install-dsh-plugins.mjs parses" node --check scripts/install-dsh-plugins.mjs
 check "augmented-entrypoint parses (sh -n)" sh -n scripts/augmented-entrypoint

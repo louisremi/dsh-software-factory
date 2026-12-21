@@ -69,16 +69,13 @@ Prefer these to writing ad-hoc scripts. Check versions with `--version`.
   It needs no key and makes no network calls.
 - Native `ocr review` is different: it calls an LLM itself and spends API
   tokens. It works only if the deployment configured it (`ocr llm test`
-  succeeds); run it only when asked. It exits 1 with
-  `finalize session: … read-only file system` because it cannot save its
-  session from your sandbox: that error is expected, and the findings above
-  the `Review complete:` line are valid.
-- If `OCR_HOME` is set (a deployment's `ocr` setup usually points it at a
-  folder holding the provisioned `config.json`, such as `/opt/ocr`), never
-  override or unset it, not even to keep review artifacts out of the
-  checkout. `ocr delegate` keeps working without it, but native `ocr review`
-  reads its LLM endpoint from `$OCR_HOME/config.json` and fails with
-  `no valid LLM endpoint configured` once it points elsewhere.
+  succeeds); run it only when asked. Its sessions are saved under
+  `$TMPDIR/ocr-home/sessions` (the project's `.tmp`), so `ocr session list`,
+  `ocr review --resume` and `ocr session export` work from the same project.
+  When `OCR_HOME` is set, never override or unset it: `ocr` already keeps
+  sessions in `$TMPDIR/ocr-home/sessions` while reading its LLM endpoint from
+  `$OCR_HOME/config.json`, and pointing `OCR_HOME` elsewhere breaks native
+  `ocr review` (`no valid LLM endpoint configured`).
 - Use `tmux` for long-running tasks you need to keep alive while you work.
 - Do not pipe long or background commands through `tail` (e.g. `cmd | tail -50`):
   `tail` buffers all output until the command exits, hiding live progress. The
