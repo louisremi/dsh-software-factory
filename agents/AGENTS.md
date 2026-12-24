@@ -72,6 +72,10 @@ Prefer these to writing ad-hoc scripts. Check versions with `--version`.
   succeeds); run it only when asked. Its sessions are saved under
   `$TMPDIR/ocr-home/sessions` (the project's `.tmp`), so `ocr session list`,
   `ocr review --resume` and `ocr session export` work from the same project.
+  When `OCR_HOME` is set, never override or unset it: `ocr` already keeps
+  sessions in `$TMPDIR/ocr-home/sessions` while reading its LLM endpoint from
+  `$OCR_HOME/config.json`, and pointing `OCR_HOME` elsewhere breaks native
+  `ocr review` (`no valid LLM endpoint configured`).
 - Use `tmux` for long-running tasks you need to keep alive while you work.
 - Do not pipe long or background commands through `tail` (e.g. `cmd | tail -50`):
   `tail` buffers all output until the command exits, hiding live progress. The
