@@ -945,6 +945,49 @@ if [[ "${variant}" == superagent ]]; then
     || { logs "${readonly_state}" >&2; fail "superagent: no 'could not seed' message when the defaults cannot be written"; }
   pass "superagent: a home where the defaults cannot be written stops the container (fail closed)"
 
+  # A config folder supplied before the first start, mounted read-only (a git
+  # checkout): used as it is, unpaused. An invalid one stops the container
+  # before anything is seeded.
+  git_cfg_vol="dsh-augmented-smoke-sa-gitcfg-${suffix}"; volumes+=("${git_cfg_vol}")
+  git_home_vol="dsh-augmented-smoke-sa-githome-${suffix}"; volumes+=("${git_home_vol}")
+  docker volume create "${git_cfg_vol}" >/dev/null
+  docker volume create "${git_home_vol}" >/dev/null
+  # Mounted at the Harness home here only so that Docker gives the volume to node.
+  git_cfg_edit() { docker run --rm --volume "${git_cfg_vol}:/home/node/.dsh" --entrypoint sh "${image}" -ec "cd /home/node/.dsh && $1"; }
+  git_cfg_edit 'node --no-warnings /opt/dsh-superagent/lib/seed.js --init "$PWD" >/dev/null && cp eval.yaml eval.keep && echo "mode: sometimes" > eval.yaml' \
+    || fail "superagent: could not prepare a config folder"
+  git_env=(--volume "${git_cfg_vol}:/opt/superagent/config:ro" --env DSH_SUPERAGENT_CONFIG_DIR=/opt/superagent/config --env DSH_SUPERAGENT_CONFIG_READONLY=true
+    --env DSH_SUPERAGENT_MAX_WORKERS=9)
+  git_bad="dsh-augmented-smoke-sa-git-bad-${suffix}"; containers+=("${git_bad}")
+  docker run --name "${git_bad}" "${hardening[@]}" --shm-size 1g --volume "${git_home_vol}:/home/node/.dsh" "${git_env[@]}" "${image}" true >/dev/null 2>&1 \
+    && fail "superagent: started with an invalid config folder"
+  logged "${git_bad}" -q 'eval.yaml' || { logs "${git_bad}" >&2; fail "superagent: the refusal of an invalid config folder does not name the file"; }
+  docker run --rm --volume "${git_home_vol}:/home/node/.dsh" --entrypoint sh "${image}" -ec '! test -e "$DSH_HOME/state/superagent"' \
+    || fail "superagent: an invalid config folder left a seeded state behind"
+  git_cfg_edit 'mv eval.keep eval.yaml'
+  git_before="$(git_cfg_edit 'find . -type f -exec sha256sum {} + | sort')"
+  git_c="dsh-augmented-smoke-sa-git-${suffix}"; containers+=("${git_c}")
+  git_port="$(free_port)"
+  git_jar="$(make_tmp dsh-augmented-smoke-cookie-git)"; tmpfiles+=("${git_jar}")
+  docker run --detach --name "${git_c}" --publish "127.0.0.1:${git_port}:3080" "${hardening[@]}" --shm-size 1g \
+    --volume "${git_home_vol}:/home/node/.dsh" "${git_env[@]}" --env DSH_SUPERAGENT_PUBLIC_PORT="${git_port}" "${image}" >/dev/null
+  for start in first restart; do
+    [[ "${start}" == first ]] || docker restart --time 60 "${git_c}" >/dev/null
+    wait_ready "${git_c}" "${git_port}"
+    superagent_ready "${git_c}" "${git_port}"
+  done
+  logged "${git_c}" -q 'beside the existing config folder /opt/superagent/config' || { logs "${git_c}" >&2; fail "superagent: no message about the supplied config folder"; }
+  logged "${git_c}" -q 'no effect: DSH_SUPERAGENT_MAX_WORKERS' || { logs "${git_c}" >&2; fail "superagent: a setting without effect is not named"; }
+  curl --silent --max-time 15 --output /dev/null --cookie-jar "${git_jar}" "http://127.0.0.1:${git_port}/?token=${token}"
+  git_json() { curl --silent --fail --max-time 15 --cookie "${git_jar}" --header 'x-orchestrator-request: 1' "http://127.0.0.1:${git_port}/orchestrator/api/$1"; }
+  [[ "$(git_json state | jq -r '.paused')" == false ]] || fail "superagent: a supplied config folder did not start unpaused"
+  git_settings="$(git_json settings)" || fail "superagent: GET settings with a supplied config folder failed"
+  jq -e '.config.dir == "/opt/superagent/config" and .config.readOnly == true and .blocks.executor.value.maxWorkers != 9' <<<"${git_settings}" >/dev/null \
+    || fail "superagent: the supplied config folder is not used read-only: $(jq -c '[.config, .blocks.executor.value.maxWorkers]' <<<"${git_settings}")"
+  docker stop --time 60 "${git_c}" >/dev/null
+  [[ "$(git_cfg_edit 'find . -type f -exec sha256sum {} + | sort')" == "${git_before}" ]] || fail "superagent: the supplied config folder was modified"
+  pass "superagent: a read-only config folder supplied before the first start is used unchanged, also after a restart; an invalid one stops the container and seeds nothing"
+
   # Fail closed: a foreign home with credentials (even without profiles/web/package.json)
   # must also be refused and left untouched.
   foreign_vol="dsh-augmented-smoke-sa-foreign-${suffix}"; volumes+=("${foreign_vol}")

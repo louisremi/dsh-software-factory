@@ -85,6 +85,51 @@ and prompts (`config/prompts/`), which the panel edits and which you can edit
 by hand while the container is stopped, and `orchestrator.sqlite` (Tickets,
 Threads, the pause).
 
+## Keep the configuration in git
+
+The Superagent's settings and prompts can come from a folder you keep in git
+instead of the panel. Mount it read-only and name it:
+
+```yaml
+services:
+  deepseek-harness:
+    environment:
+      DSH_SUPERAGENT_CONFIG_DIR: /opt/superagent/config
+      DSH_SUPERAGENT_CONFIG_READONLY: "true"
+    volumes:
+      - ./superagent-config:/opt/superagent/config:ro
+```
+
+Start from the defaults, then edit them:
+
+```bash
+mkdir superagent-config
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/superagent-config:/config" \
+  --entrypoint node docker.io/louisremi/dsh-software-factory:superagent \
+  --no-warnings /opt/dsh-superagent/lib/seed.js --init /config
+```
+
+- **The first start uses the folder as it is.** It creates only the database,
+  and starts **unpaused**, since the files say what should run; set
+  `DSH_SUPERAGENT_PAUSED=true` to start paused. A folder that is incomplete or
+  invalid stops the container, and the log names the file.
+- **The panel shows the settings but cannot change them.** Pausing still works.
+- **An edit applies when the container restarts.** `docker compose up -d` does
+  not restart a service because a mounted file changed: run
+  `docker compose up -d --force-recreate deepseek-harness`, or put a hash of
+  the folder in one of the service's labels.
+- **The `DSH_SUPERAGENT_*` settings of the declarative setup below have no
+  effect**, since the folder wins; the first start names those it ignores. The
+  repository (`DSH_SUPERAGENT_GITHUB_REPOSITORY`) is still used to clone, so
+  keep it equal to the one in `sources/github.yaml`.
+- **Check a change before deploying it**, for example in CI, with the same
+  command and `--check /config` instead of `--init /config`. It exits with 1
+  and names the file at fault.
+- Files that only their owner can read must belong to uid 1000, or to the
+  `user:` you set.
+- Do not give the agent's GitHub account write access to that repository: it
+  could change its own rules.
+
 ## Upgrading from an image before dsh 0.4
 
 Images built on dsh 0.3 and earlier kept the Superagent's settings and prompts

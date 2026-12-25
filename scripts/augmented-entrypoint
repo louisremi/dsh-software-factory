@@ -208,16 +208,16 @@ fi
 # without that folder, and existing state is never modified here: refuse, and
 # print the one-time export to run by hand. A profile that sets its own
 # `configDir` is left to the plugin, which checks that folder itself.
+sa_config_dir="${DSH_SUPERAGENT_CONFIG_DIR:-${home}/state/superagent/config}"
+sa_config_found=0
+for sa_config_file in eval executor policy; do
+  for sa_config_ext in yaml yml; do
+    [ ! -e "${sa_config_dir}/${sa_config_file}.${sa_config_ext}" ] || sa_config_found=1
+  done
+done
 if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled \
     && [ -e "${home}/state/superagent/orchestrator.sqlite" ] \
     && ! grep -Eqs '^[[:space:]]*configDir:' "${profile}/cordis.patch.yml"; then
-  sa_config_dir="${DSH_SUPERAGENT_CONFIG_DIR:-${home}/state/superagent/config}"
-  sa_config_found=0
-  for sa_config_file in eval executor policy; do
-    for sa_config_ext in yaml yml; do
-      [ ! -e "${sa_config_dir}/${sa_config_file}.${sa_config_ext}" ] || sa_config_found=1
-    done
-  done
   if [ "${sa_config_found}" = 0 ]; then
     cat >&2 <<EOF
 augmented: refusing to start: ${home}/state/superagent was created by an older image, which kept the Superagent's settings and prompts in orchestrator.sqlite. This version reads them from ${sa_config_dir}, which has none. Nothing was changed.
@@ -606,8 +606,9 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
   # more than request work. Pinned `login:id` entries pass through: the
   # Superagent pins the numeric id too (fork v0.1.0-augmented.4). As with any
   # allowed sender plus a repository, this enables the GitHub Source and
-  # starts unpaused (docs/superagent.md). Existing state is never touched.
-  if [ "${sa_fresh}" = 1 ] && [ "${DSH_AUGMENTED_SEED:-1}" != 0 ] \
+  # starts unpaused (docs/superagent.md). Existing state is never touched, and
+  # a config folder supplied beforehand names its own allowed senders.
+  if [ "${sa_fresh}" = 1 ] && [ "${sa_config_found}" = 0 ] && [ "${DSH_AUGMENTED_SEED:-1}" != 0 ] \
     && [ -n "${DSH_GITHUB_AUTH_CLIENT_ID:-}" ] && [ -z "${DSH_SUPERAGENT_SEED_FILE:-}" ] \
     && [ -z "$(printf '%s' "${DSH_SUPERAGENT_GITHUB_ALLOWED:-}" | tr -d '[:space:],')" ]; then
     sa_signin_logins="$(printf '%s' "${DSH_GITHUB_AUTH_ALLOWED_USERS:-}" | tr -s ',[:space:]' '\n' | sed -e '/^$/d' | paste -sd, -)"
@@ -698,22 +699,27 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
   # and evaluation off. Fail closed: the plugin does not start without a config
   # folder, so a failed seed stops the container instead (DSH_AUGMENTED_SEED=0
   # skips it). The folder is staged with the database unless
-  # DSH_SUPERAGENT_CONFIG_DIR puts it elsewhere. mv -T fails rather than moving
+  # DSH_SUPERAGENT_CONFIG_DIR puts it elsewhere. If that folder already holds
+  # config files (one mounted from a git checkout, maybe read-only),
+  # --keep-config checks it, leaves it alone and writes only the database,
+  # unpaused unless a pause is asked for. mv -T fails rather than moving
   # the seed *into* a state directory that appeared meanwhile.
   if [ "${DSH_AUGMENTED_SEED:-1}" != 0 ] && [ ! -e "${superagent_state}" ]; then
     seed_stage="${superagent_state}.augmented-seed.$$"
     seed_ok=0
     if mkdir -p "${home}/state" && mkdir -m 0700 "${seed_stage}"; then
       if [ -n "${seed_json_arg}" ]; then
-        if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --seed-json "${seed_json_arg}"; then seed_ok=1; fi
+        if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --keep-config --seed-json "${seed_json_arg}"; then seed_ok=1; fi
       else
-        if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite"; then seed_ok=1; fi
+        if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --keep-config; then seed_ok=1; fi
       fi
     fi
     if [ "${seed_ok}" = 1 ] \
         && chmod 0600 "${seed_stage}/orchestrator.sqlite" \
         && mv -T "${seed_stage}" "${superagent_state}"; then
-      if [ "${sa_has_config}" = 1 ]; then
+      if [ "${sa_config_found}" = 1 ]; then
+        echo "augmented: seeded ${superagent_state} beside the existing config folder ${sa_config_dir}, which was not changed" >&2
+      elif [ "${sa_has_config}" = 1 ]; then
         echo "augmented: seeded ${superagent_state} from declarative Superagent configuration" >&2
       else
         echo "augmented: seeded ${superagent_state} (Superagent paused, Sources and evaluation off; set it up in the Superagent panel)" >&2
