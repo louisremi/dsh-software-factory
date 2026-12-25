@@ -26,7 +26,7 @@
 # Needs Docker Compose >= 2.24 (`!override`, `!reset`).
 services:
   egress-proxy:
-    image: ubuntu/squid:7.2-26.04_stable@sha256:d8e75e1a8f5adec31a0a48876e7e00e73d5bc2da1d11b78b7ad12b4546498733
+    image: ubuntu/squid:7.2-26.04_stable@sha256:ce85cbfd7261f87b3679b2972e65e275cbf32676219b3bd01ba4039f1fb6fd44
     # Bypass Pebble and run Squid directly as the image's non-root _daemon_ user
     # (584792), stated here so an image change cannot make it root.
     user: "584792:584792"
