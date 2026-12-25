@@ -59,7 +59,7 @@ below). On top of each base it adds only:
    `SUPERAGENT_SHA256`), built in a builder stage with the fork's own lockfile,
    type-check and tests, packed into `/opt/dsh-superagent`, linked **enabled**
    into the seed profile (`install-dsh-plugins.mjs --superagent`), with a
-   defaults database that starts paused with every Source and evaluation off,
+   fresh state that starts paused with every Source and evaluation off,
    plus `git-lfs` (`docs/superagent.md`, issue #276), and opt-in friction-log mode
    (`DSH_SUPERAGENT_FRICTION_LOGS`: `DSH_AGENTS_HOME` switches to the baked
    `agents-friction` directory, `agents/AGENTS.md` plus
@@ -104,7 +104,7 @@ short; do not put repository instructions there.
 | `scripts/install-dsh-plugins.mjs` | Build-time: installs the plugins with `dsh plugin --profile web add`, grants exemptions to incompatible *disabled* plugins, deselects disabled ones, pins the pnpm store. `--superagent <dir>` (superagent variant) also links the built dsh-superagent, enabled, after dsh's own compatibility check, with a `stateDir` in the Harness home and a link that survives any `DSH_HOME` depth. |
 | `scripts/augmented-bash-env` | Runtime: baked at `/opt/deepseek-harness-augmented/augmented-bash-env` and named by `BASH_ENV`, so every agent `bash -c` gets `TMPDIR=<project>/.tmp`. Must never fail or print; its header lists the rules and the why; `docs/install.md` what users with their own `BASH_ENV` must do. |
 | `scripts/augmented-ocr` | Runtime: wrapper baked at `/usr/local/bin/ocr` around the verified `ocr` binary (`/usr/local/lib/deepseek-harness-augmented/ocr`). When `OCR_HOME` is read-only and `TMPDIR` is the per-project one, relocates `OCR_HOME` to `$TMPDIR/ocr-home` (symlinking entries except `sessions` to the real folder, refreshing stale symlinks) so native review sessions persist in `.tmp`. |
-| `scripts/augmented-entrypoint` | Runtime: seeds a Harness home that has no `web` profile, never edits an existing one, serves the headless `AGENTS.md` when `DSH_DESKTOP_ENABLED=0` (appending a sidecar Browser section when `DSH_BROWSER_CDP_URL` is set), reads optional `DEEPSEEK_API_KEY_FILE` and `DSH_SECRET_<NAME>_FILE` secrets, then execs upstream's entrypoint. Superagent variant: refuses `DSH_DESKTOP_ENABLED=1` and refuses to start on a home whose existing profile does not enable the plugin (before touching anything), handles optional `DSH_SUPERAGENT_GH_TOKEN_FILE` login and repo auto-clone, seeds `state/superagent` (from defaults or declarative `DSH_SUPERAGENT_*` / `DSH_SUPERAGENT_SEED_FILE`, fail-closed, never touching existing state; with sign-in configured and no explicit allowed senders, the sign-in allowlist, `login:id` kept, becomes the GitHub Source's), exports `DSH_SUPERAGENT_DEFAULT_WORKSPACE`, and handles opt-in `DSH_SUPERAGENT_FRICTION_LOGS` (switches `DSH_AGENTS_HOME` to the baked `agents-friction` directory, composed with the sidecar Browser section). |
+| `scripts/augmented-entrypoint` | Runtime: seeds a Harness home that has no `web` profile, never edits an existing one, serves the headless `AGENTS.md` when `DSH_DESKTOP_ENABLED=0` (appending a sidecar Browser section when `DSH_BROWSER_CDP_URL` is set), reads optional `DEEPSEEK_API_KEY_FILE` and `DSH_SECRET_<NAME>_FILE` secrets, then execs upstream's entrypoint. Superagent variant: refuses `DSH_DESKTOP_ENABLED=1` and refuses to start on a home whose existing profile does not enable the plugin (before touching anything), handles optional `DSH_SUPERAGENT_GH_TOKEN_FILE` login and repo auto-clone, seeds `state/superagent` (database and config folder, through the plugin's `seed.js --write`, from declarative `DSH_SUPERAGENT_*` / `DSH_SUPERAGENT_SEED_FILE` or paused defaults, fail-closed, never touching existing state: one from before the config folder is refused with the export command to run by hand; with sign-in configured and no explicit allowed senders, the sign-in allowlist, `login:id` kept, becomes the GitHub Source's), exports `DSH_SUPERAGENT_DEFAULT_WORKSPACE`, and handles opt-in `DSH_SUPERAGENT_FRICTION_LOGS` (switches `DSH_AGENTS_HOME` to the baked `agents-friction` directory, composed with the sidecar Browser section). |
 | `scripts/refresh-checksums.py` | Recomputes per-arch sha256 ARGs for release binaries and cross-checks them against upstream-published checksums; `--tool dsh-superagent` recomputes the superagent source tarball's (checks its embedded commit id). |
 | `scripts/static-check.sh [--online]` | All checks that need no Docker daemon. **Run it before every push.** |
 | `scripts/smoke.sh <image> <variant>` | Runtime smoke test (needs Docker; CI runs it for every variant and arch). |
@@ -174,7 +174,9 @@ short; do not put repository instructions there.
   `DSH_GITHUB_AUTH_CLIENT_ID` is set and neither `DSH_SUPERAGENT_GITHUB_ALLOWED`
   nor a seed file is, a fresh state takes that list as the allowed senders (never
   the reverse: requesters must not become owners).
-  An existing `state/superagent` is never modified. Other variants never
+  An existing `state/superagent` is never modified, not even to migrate it: one
+  whose settings are still in `orchestrator.sqlite` makes the container refuse to
+  start and print the export command (maintainer decision, #412). Other variants never
   contain it (the build asserts so). pnpm exists only in the builder stage.
 - **The cross-site page-load patch stays narrow, tested and guarded.** It
   may only admit a cross-site request that is a top-level `GET`/`HEAD` page

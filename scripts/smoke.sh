@@ -670,7 +670,7 @@ if [[ "${variant}" == superagent ]]; then
   run "grep -qx 'revision=${superagent_rev}' '${superagent_defaults_dir}/source.txt'" \
     || fail "the image's dsh-superagent is not the pinned fork commit ${superagent_rev}"
   run 'git lfs version' >/dev/null || fail "git-lfs missing (the plugin's worker git configuration requires its filters)"
-  run "! test -w '${superagent_dir}/package.json' && ! test -w '${superagent_defaults_dir}/orchestrator.sqlite'" \
+  run "! test -w '${superagent_dir}/package.json' && ! test -w '${superagent_defaults_dir}/defaults.json'" \
     || fail "the superagent plugin or its defaults are writable by the runtime user"
   pass "dsh-superagent (fork ${superagent_rev:0:7}) enabled in the seed profile, git-lfs present, read-only in /opt"
 else
@@ -827,8 +827,9 @@ logged "${main}" -q 'augmented: seeded' || fail "entrypoint did not seed the fre
 # every Source and evaluation off. Restarting keeps what was saved.
 if [[ "${variant}" == superagent ]]; then
   logged "${main}" -q "augmented: seeded /home/node/.dsh/state/superagent" || fail "superagent defaults were not seeded"
-  in_container "${main}" 'test "$(stat -c %a "$DSH_HOME/state/superagent")" = 700 && test "$(stat -c %a "$DSH_HOME/state/superagent/orchestrator.sqlite")" = 600' \
-    || fail "superagent state directory/DB permissions are not 0700/0600"
+  in_container "${main}" 'test "$(stat -c %a "$DSH_HOME/state/superagent")" = 700 && test "$(stat -c %a "$DSH_HOME/state/superagent/orchestrator.sqlite")" = 600 \
+    && test "$(stat -c %a "$DSH_HOME/state/superagent/config")" = 700 && test "$(stat -c %a "$DSH_HOME/state/superagent/config/policy.yaml")" = 600' \
+    || fail "superagent state directory/DB/config folder permissions are not 0700/0600"
   panel_status() {  # panel_status <path> [curl args...]; prints the HTTP status of a Superagent panel API call
     local path="$1"; shift
     curl --silent --max-time 15 --output /dev/null --write-out '%{http_code}' "$@" "http://127.0.0.1:${port}/orchestrator/api/${path}"
@@ -875,6 +876,8 @@ if [[ "${variant}" == superagent ]]; then
   settings="$(panel_json "${api_base}/settings")" || fail "superagent: signed-in GET settings failed"
   jq -e '.blocks.eval.value.mode == "off" and ([.sources[] | .value.enabled] | any | not) and (.sources[] | select(.id == "github") | .value.config.cli == "/usr/local/bin/gh")' <<<"${settings}" >/dev/null \
     || fail "superagent: a fresh volume has evaluation/Source on or GitHub CLI != /usr/local/bin/gh"
+  jq -e '.config.dir == "/home/node/.dsh/state/superagent/config" and .config.readOnly == false' <<<"${settings}" >/dev/null \
+    || fail "superagent: the config folder is not a writable state/superagent/config: $(jq -c '.config' <<<"${settings}")"
   # Ticket directories under /workspace, the only path a dind daemon mounts (#341).
   jq -e '.blocks.executor.value.directory == "/workspace/.superagent-tickets" and .environment.root == "/workspace/.superagent-tickets"' <<<"${settings}" >/dev/null \
     || fail "superagent: a fresh volume's ticket directory root is not /workspace/.superagent-tickets: $(jq -c '[.blocks.executor.value.directory, .environment.root]' <<<"${settings}")"
@@ -979,6 +982,63 @@ if [[ "${variant}" == superagent ]]; then
     || fail "superagent: DSH_AUGMENTED_SEED=0 seeded the home"
   pass "superagent: DSH_AUGMENTED_SEED=0 restarts on its own volume (credentials, sessions) and seeds nothing"
 
+  # State from an image before the config folder (settings in the database):
+  # refused and left untouched, even with DSH_AUGMENTED_SEED=0. The command the
+  # log prints then exports it as is, and the Superagent starts with the old
+  # settings, still paused.
+  legacy_vol="dsh-augmented-smoke-sa-legacy-${suffix}"; volumes+=("${legacy_vol}")
+  docker volume create "${legacy_vol}" >/dev/null
+  docker run --rm --volume "${legacy_vol}:/home/node/.dsh" --entrypoint sh "${image}" -ec '
+    /usr/local/bin/augmented-entrypoint --version >/dev/null
+    mkdir -p "$DSH_HOME/state" && mkdir -m 0700 "$DSH_HOME/state/superagent"
+    node --no-warnings --input-type=module -e "
+      import { DatabaseSync } from \"node:sqlite\"
+      const db = new DatabaseSync(process.argv[1])
+      db.exec(\"CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)\")
+      const put = db.prepare(\"INSERT INTO kv VALUES (?, ?)\")
+      const settings = { paused: true, eval: { mode: \"observe\" }, sources: { github: { enabled: false, config: { repository: \"smoke/legacy\" } } } }
+      put.run(\"schema\", \"11\")
+      put.run(\"settings-revision\", \"1\")
+      put.run(\"settings-version:1\", JSON.stringify({ revision: 1, settings }))
+      db.close()
+    " "$DSH_HOME/state/superagent/orchestrator.sqlite"
+  ' || fail "superagent: could not prepare a state from before the config folder"
+  legacy_state() { docker run --rm --volume "${legacy_vol}:/home/node/.dsh" --entrypoint sh "${image}" -ec \
+    'cd "$DSH_HOME/state/superagent" && ls -A && sha256sum orchestrator.sqlite'; }
+  legacy_before="$(legacy_state)"
+  for seed_env in 1 0; do
+    legacy_c="dsh-augmented-smoke-sa-legacy-${seed_env}-${suffix}"; containers+=("${legacy_c}")
+    docker run --name "${legacy_c}" "${hardening[@]}" --shm-size 1g --volume "${legacy_vol}:/home/node/.dsh" \
+      --env DSH_AUGMENTED_SEED="${seed_env}" "${image}" true >/dev/null 2>&1 \
+      && fail "superagent: started on a state from before the config folder (DSH_AUGMENTED_SEED=${seed_env})"
+    logged "${legacy_c}" -qF 'augmented: refusing to start: /home/node/.dsh/state/superagent was created by an older image' \
+      || { logs "${legacy_c}" >&2; fail "superagent: no refusal message for a state from before the config folder (DSH_AUGMENTED_SEED=${seed_env})"; }
+  done
+  [[ "$(legacy_state)" == "${legacy_before}" ]] || fail "superagent: the refused state from before the config folder was modified"
+  legacy_export="$(logs "${legacy_c}" | sed -n 's/^augmented-export: //p')"
+  [[ -n "${legacy_export}" ]] || fail "superagent: the refusal prints no export command"
+  docker run --rm "${hardening[@]}" --volume "${legacy_vol}:/home/node/.dsh" --entrypoint sh "${image}" -c "${legacy_export}" >/dev/null \
+    || fail "superagent: the printed export command failed"
+  docker run --rm --volume "${legacy_vol}:/home/node/.dsh" --entrypoint sh "${image}" -ec \
+    'cd "$DSH_HOME/state/superagent" && test -s before-config-*/orchestrator.sqlite' \
+    || fail "superagent: the printed export command left no backup of the database"
+  legacy_up="dsh-augmented-smoke-sa-legacy-up-${suffix}"; containers+=("${legacy_up}")
+  legacy_port="$(free_port)"
+  legacy_jar="$(make_tmp dsh-augmented-smoke-cookie-legacy)"; tmpfiles+=("${legacy_jar}")
+  docker run --detach --name "${legacy_up}" --publish "127.0.0.1:${legacy_port}:3080" "${hardening[@]}" --shm-size 1g \
+    --volume "${legacy_vol}:/home/node/.dsh" --env DSH_SUPERAGENT_PUBLIC_PORT="${legacy_port}" "${image}" >/dev/null
+  wait_ready "${legacy_up}" "${legacy_port}"
+  curl --silent --max-time 15 --output /dev/null --cookie-jar "${legacy_jar}" "http://127.0.0.1:${legacy_port}/?token=${token}"
+  superagent_ready "${legacy_up}" "${legacy_port}"
+  legacy_json() { curl --silent --fail --max-time 15 --cookie "${legacy_jar}" --header 'x-orchestrator-request: 1' \
+    "http://127.0.0.1:${legacy_port}/orchestrator/api/$1"; }
+  [[ "$(legacy_json state | jq -r '.paused')" == true ]] || fail "superagent: a paused state is no longer paused after its export"
+  legacy_settings="$(legacy_json settings)" || fail "superagent: GET settings after an export failed"
+  jq -e '.blocks.eval.value.mode == "observe" and (.sources[] | select(.id == "github") | .value.config.repository == "smoke/legacy")' \
+    <<<"${legacy_settings}" >/dev/null || fail "superagent: the export lost settings: ${legacy_settings}"
+  docker stop --time 60 "${legacy_up}" >/dev/null
+  pass "superagent: a state from before the config folder is refused untouched; the printed command backs it up and exports it, settings and pause kept"
+
   # What a seed killed half-way leaves (*.augmented-seed.<pid>) is ours, not
   # another Harness's: the next start seeds the profile and the defaults. Uses
   # `true` (not `--version`, which skips Superagent state seeding).
@@ -1050,7 +1110,7 @@ if [[ "${variant}" == superagent ]]; then
   ' <<<"${decl_settings}" >/dev/null || fail "superagent declarative: unexpected settings: ${decl_settings}"
   decl_prompts="$(decl_json "${decl_api}/prompts")" || fail "superagent declarative: GET prompts failed"
   jq -e '
-    .current.revision == 1
+    .current.source == "config"
     and (.current.config.delivery | contains("Commit as author: Smoke Bot <bot@example.invalid>."))
     and (.current.config.communication | contains("Automated smoke message ($$ and $&)."))
   ' <<<"${decl_prompts}" >/dev/null || fail "superagent declarative: unexpected prompts: ${decl_prompts}"

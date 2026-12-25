@@ -40,20 +40,20 @@
 # scripts/static-check.sh enforces it and Renovate bumps them as one group.
 # The superagent variant is built FROM BASE_BWRAP.
 # renovate: datasource=docker depName=upstream-default packageName=runzhliu/deepseek-harness
-ARG BASE_DEFAULT=docker.io/runzhliu/deepseek-harness:0.3.0-rc.5-r1@sha256:84b51f641cf549be5935d102acdb082d94181c6eb3069a2b6816f0c35d7e5296
+ARG BASE_DEFAULT=docker.io/runzhliu/deepseek-harness:0.4.0-alpha.1-r1@sha256:ca0f8cd1630e2f66a3f3fb5c61a44884d9699632e68f0160a9d50dd5a971ca3f
 # renovate: datasource=docker depName=upstream-bwrap packageName=runzhliu/deepseek-harness
-ARG BASE_BWRAP=docker.io/runzhliu/deepseek-harness:0.3.0-rc.5-r1-bwrap.1@sha256:83990f081e372a37d3451c441d1e174ba5316c160eabdb38a3d9cd8fbe8837f2
+ARG BASE_BWRAP=docker.io/runzhliu/deepseek-harness:0.4.0-alpha.1-r1-bwrap.1@sha256:fbf0c9130a5af576c2f91ab6e14aa135613dc4b63ff202fa141a2b7b4a445920
 # renovate: datasource=docker depName=upstream-ungoogled packageName=runzhliu/deepseek-harness
-ARG BASE_UNGOOGLED=docker.io/runzhliu/deepseek-harness:0.3.0-rc.5-r1-ungoogled.1@sha256:39587c684071e5b66bbbb9c1e1b39549e85a4cdfa0609fe42e03ea725e499337
+ARG BASE_UNGOOGLED=docker.io/runzhliu/deepseek-harness:0.4.0-alpha.1-r1-ungoogled.1@sha256:28a54364d69bb8e68ad08d51a2a2c0d3a0e738fc507a81f685c5bb122c9598b0
 ARG VARIANT=default
 # The superagent variant's plugin: our fork of the DSH Super Agent prototype at
 # a commit of its `augmented` branch. SUPERAGENT_SHA256 is the sha256 of the
 # codeload tarball of that commit: `python3 scripts/refresh-checksums.py
 # --tool dsh-superagent` recomputes it (Renovate runs it on every bump).
 # renovate-git-refs: depName=dsh-superagent packageName=https://github.com/louisremi/dsh-superagent-prototype branch=augmented
-ARG SUPERAGENT_REVISION=9378c08337ea9faf9e5cf08f826cf380a7e7f607
-ARG SUPERAGENT_SHA256=e1db5e74323e756791daabd87212349ea9ec8bdd35b7fdf50f8e4bd7ca500221
-# Where the superagent variant puts the plugin and its defaults (database,
+ARG SUPERAGENT_REVISION=5721a113be351ed4a0d0885282d207512abcfacf
+ARG SUPERAGENT_SHA256=b548145d07347d4a126769547c05e7101d428dfabd8050b6a1896bcaccd1ef09
+# Where the superagent variant puts the plugin and its defaults (defaults.json,
 # source.txt); scripts/augmented-entrypoint, smoke.sh and write-manifest.sh
 # name the same paths.
 ARG SUPERAGENT_PLUGIN_DIR=/opt/dsh-superagent
@@ -80,11 +80,11 @@ FROM base-bwrap AS base-superagent
 # laid out flat, and must match it exactly (check-superagent-deps.mjs): the
 # fork's lockfile is their only source, bumps are reviewed in the fork. The
 # @deepseek-ai/* peers resolve to the dsh runtime through a symlink, like any
-# profile plugin's. The defaults DB starts paused, with every Source
-# and evaluation off (the plugin's own defaults would start processing as soon
-# as setup succeeds). /out mirrors the final paths:
+# profile plugin's. The build seeds a throwaway state (database + config
+# folder) the way augmented-entrypoint seeds a fresh home, and fails unless it
+# is paused, with every Source and evaluation off. /out mirrors the final paths:
 #   /opt/dsh-superagent                          the packed plugin + production deps
-#   /opt/deepseek-harness-augmented/superagent/  orchestrator.sqlite (defaults), defaults.json (what it was created from), source.txt
+#   /opt/deepseek-harness-augmented/superagent/  defaults.json (the settings of a fresh home, for the manifest), source.txt
 FROM base-superagent AS superagent-build
 ARG SUPERAGENT_REVISION
 ARG SUPERAGENT_SHA256
@@ -127,18 +127,22 @@ RUN set -eux; \
     node /tmp/superagent-build-home/check-superagent-deps.mjs "${pkg}" /tmp/superagent-locked.json; \
     rm /tmp/superagent-locked.json; \
     ln -s /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai "${pkg}/node_modules/@deepseek-ai"; \
-    env -i PATH="${PATH}" node --experimental-transform-types --no-warnings ./src/seed.ts --write "${meta}/orchestrator.sqlite"; \
-    # Record the deterministic defaults settings in defaults.json:
-    # write-manifest.sh hashes that file, since orchestrator.sqlite records
-    # when it was saved and so differs on every build.
+    state=/tmp/superagent-defaults; \
+    env -i PATH="${PATH}" node --no-warnings "${pkg}/lib/seed.js" --write "${state}/orchestrator.sqlite"; \
+    test ! -e "${state}/orchestrator.sqlite-wal" || { echo "SUPERAGENT GUARD: seeding left a WAL file" >&2; exit 1; }; \
+    # The settings live in the config folder, the pause in the database.
+    # defaults.json records both: write-manifest.sh hashes it, and its presence
+    # tells augmented-entrypoint that this is the superagent variant.
     node --experimental-transform-types --no-warnings --input-type=module -e " \
       import { writeFileSync } from 'node:fs'; \
+      import { loadConfigDir } from './src/app/config-store.ts'; \
       import { Store } from './src/app/store.ts'; \
-      const s = new Store(process.argv[1]); const v = s.settings(); s.close(); \
+      const s = new Store(process.argv[1] + '/orchestrator.sqlite'); const paused = s.paused(); s.close(); \
+      const v = { paused, ...loadConfigDir(process.argv[1] + '/config').settings }; \
       if (!v.paused || v.eval.mode !== 'off' || Object.values(v.sources).some(x => x.enabled) || v.sources.github?.config?.cli !== '/usr/local/bin/gh') throw new Error('defaults not saved'); \
       writeFileSync(process.argv[2], JSON.stringify(v) + '\n'); \
-    " "${meta}/orchestrator.sqlite" "${meta}/defaults.json"; \
-    test ! -e "${meta}/orchestrator.sqlite-wal" || { echo "SUPERAGENT GUARD: the defaults DB left a WAL file" >&2; exit 1; }; \
+    " "${state}" "${meta}/defaults.json"; \
+    rm -rf "${state:?}"; \
     printf 'revision=%s\nsource-sha256=%s\nversion=%s\n' "${SUPERAGENT_REVISION}" "${SUPERAGENT_SHA256}" \
       "$(node -p "require('${pkg}/package.json').version")" > "${meta}/source.txt"
 # Root-owned in the final image (COPY --chown below): read-only for the runtime user.
@@ -520,10 +524,8 @@ RUN set -eux; \
     git lfs version; \
     test -f "${SUPERAGENT_PLUGIN_DIR}/lib/index.js"; \
     test -f "${SUPERAGENT_PLUGIN_DIR}/lib/seed.js"; \
-    test -s "${SUPERAGENT_DEFAULTS_DIR}/orchestrator.sqlite"; \
     test -s "${SUPERAGENT_DEFAULTS_DIR}/defaults.json"; \
     chmod -R go-w "${SUPERAGENT_PLUGIN_DIR}" "${SUPERAGENT_DEFAULTS_DIR}"; \
-    chmod 0644 "${SUPERAGENT_DEFAULTS_DIR}/orchestrator.sqlite"; \
     node --input-type=module -e "await import('${SUPERAGENT_PLUGIN_DIR}/lib/index.js')"; \
     node --no-warnings "${SUPERAGENT_PLUGIN_DIR}/lib/seed.js" --resolve >/dev/null
 
