@@ -166,7 +166,7 @@ superagent_paths_agree() {
   local plugin defaults
   plugin="$(sed -n 's/^ARG SUPERAGENT_PLUGIN_DIR=//p' Dockerfile)"
   defaults="$(sed -n 's/^ARG SUPERAGENT_DEFAULTS_DIR=//p' Dockerfile)"
-  if ! { grep -qxF "superagent_defaults=${defaults}/orchestrator.sqlite" scripts/augmented-entrypoint \
+  if ! { grep -qxF "superagent_defaults=${defaults}/defaults.json" scripts/augmented-entrypoint \
     && grep -qxF "superagent_seed_cli=${plugin}/lib/seed.js" scripts/augmented-entrypoint \
     && grep -qF "link:${plugin}," scripts/augmented-entrypoint \
     && grep -qF 'test -f "${SUPERAGENT_PLUGIN_DIR}/lib/seed.js";' Dockerfile \

@@ -19,12 +19,15 @@ commits rather than a patch file, plus the changes below.
 
 | Change | Why |
 | --- | --- |
-| `engines.dsh` covers dsh 0.2.2 and 0.2.3 | Without it dsh refuses to load the plugin on the bundled dsh |
+| `engines.dsh` follows the bundled dsh (0.4 now; 0.2 and 0.3 are no longer supported) | Without it dsh refuses to load the plugin |
 | Panel API only for the **signed-in owner** | Stock checks Host, Origin and a header, which any client reaching the port can forge |
 | `DSH_SUPERAGENT_PUBLIC_PORT` | Docker publishes the Web server on another host port; the panel API refused every call |
 | `DSH_SUPERAGENT_TRUSTED_HOSTS` | The panel API behind a reverse proxy name (e.g. tsdproxy). A bare name matches only an `https://` Origin; list a plain-HTTP proxy as `http://<name>` |
-| Model catalog on dsh 0.2.3+ | Reads `ctx.modelController.catalog()` with fallback to `sessionController.modelCatalog()` so model suggestions work on 0.2.3+ |
-| Declarative first-start seeding (`./seed`) & default workspace | Seeds `orchestrator.sqlite` from env vars and/or a YAML/JSON seed file, and registers the repo directory once in `workspaceRegistry` |
+| Model catalog on current dsh | Reads `modelController.catalog()`, so model suggestions work |
+| Settings and prompts in a config folder | YAML and Markdown files in `$DSH_HOME/state/superagent/config` instead of rows in `orchestrator.sqlite`: readable, and easy to keep in git |
+| Slack Source, off by default | Takes requests from Slack as from Feishu |
+| Self-review of the agent's PRs | A Worker opens its PR as a draft and has it reviewed before reporting it ready |
+| Declarative first-start seeding (`./seed`) & default workspace | Seeds the config folder and the pause from env vars and/or a YAML/JSON seed file, and registers the repo directory once in `workspaceRegistry` |
 | Pinned `login:id` GitHub allowed accounts | Pins allowed GitHub senders to their numeric account ID so a renamed or re-registered login cannot inherit access |
 | `Closes #<issue>` on the agent's PRs | A PR made for an Issue closes it on merge |
 | A seeded `pr-review` Policy rule | Reviews new PRs with `ocr` in delegation mode (in this image) |
@@ -55,7 +58,7 @@ Seeding works as for the other variants (see
 [Updating](install.md#updating)): a Harness
 home without a `web` profile gets one with dsh-superagent enabled and its
 `stateDir` at `$DSH_HOME/state/superagent`. Without declarative settings, a home
-without that directory gets a database that is **paused, with every Source and
+without that directory gets a state that is **paused, with every Source and
 evaluation off** (with the GitHub CLI pre-filled to `/usr/local/bin/gh`).
 Nothing is processed and no repository is touched until you set it up in the
 **Superagent** sidebar entry (the prototype's
@@ -71,11 +74,50 @@ no Superagent state but already holds another Harness's data (credentials,
 `gh`/`glab` tokens, sessions, other profiles or a pnpm store); with
 `DSH_AUGMENTED_SEED=0` it seeds nothing, so that check is skipped. If
 the defaults or declarative settings cannot be written or validated (a
-read-only volume or invalid variable), the container **stops** rather than
-start the Superagent with its own defaults; fix the volume or configuration,
-or set `DSH_AUGMENTED_SEED=0` to start without seeding anything (it also
-skips the declarative settings and the auto-clone below; a configured gh
-token still logs in).
+read-only volume or invalid variable), the container **stops**; fix the volume
+or configuration, or set `DSH_AUGMENTED_SEED=0` to start without seeding
+anything (it also skips the declarative settings and the auto-clone below; a
+configured gh token still logs in). Without a seeded state the rest of dsh
+works but the Superagent does not start.
+
+The state directory holds the settings (`config/*.yaml`, `config/sources/`)
+and prompts (`config/prompts/`), which the panel edits and which you can edit
+by hand while the container is stopped, and `orchestrator.sqlite` (Tickets,
+Threads, the pause).
+
+## Upgrading from an image before dsh 0.4
+
+Images built on dsh 0.3 and earlier kept the Superagent's settings and prompts
+in `orchestrator.sqlite`; since dsh 0.4 they live in the config folder. The
+image never modifies an existing state, so on such a volume the container
+**refuses to start** and logs the command that exports them. Run it once:
+
+1. Pull the new image and stop the stack. **Back up the whole Harness home**
+   (the `/home/node/.dsh` volume): the export only backs up the Superagent's
+   database, and going back to the older image needs the home as it was before
+   dsh 0.4 ran on it.
+2. Export, with the same `-p`, `--env-file` and `-f` options as your `up`
+   command (here those of [Declarative setup](#declarative-setup-from-docker-compose)):
+
+   ```bash
+   docker compose --env-file .env.superagent \
+     -f compose.yaml -f compose.superagent.yaml -f compose.superagent.secrets.yaml \
+     run --rm --no-deps --entrypoint sh deepseek-harness -c '
+       cd "$DSH_HOME/state/superagent" &&
+       b="before-config-$(date +%Y%m%d-%H%M%S)" && mkdir -m 0700 "$b" &&
+       cp -p orchestrator.sqlite* "$b/" &&
+       node --no-warnings /opt/dsh-superagent/lib/seed.js --export "$PWD/orchestrator.sqlite"'
+   ```
+
+   It prints the folder it wrote and whether the Superagent is paused. A paused
+   Superagent stays paused; one that was running **resumes at the next start**.
+   If it refuses the result (for example a team skill named `slack`, now a
+   built-in name), it writes nothing and says what to correct.
+3. Start the stack as usual, and review **Prompts** in the panel: a part you
+   override keeps your text, and is marked when its default changed.
+
+To go back, stop the stack, restore the backup of step 1 and start the
+previous image tag.
 
 ## Declarative setup from Docker Compose
 
@@ -355,7 +397,8 @@ with `danger-full-access` as the same `node` user that owns `$DSH_HOME`,
 **assume a prompt injection can read and write everything inside the container**:
 `$DSH_HOME/gh/hosts.yml` (the agent's GitHub token), `$DSH_HOME/.credentials.yaml`
 (model API keys and the dsh session secret), `$DSH_HOME/state/superagent/orchestrator.sqlite`
-(Policies, Sources, pause/eval state), `$DSH_HOME/profiles/web/`, and
+(Tickets, the pause), `$DSH_HOME/state/superagent/config/` (Policies, Sources,
+evaluation, prompts), `$DSH_HOME/profiles/web/`, and
 `$DSH_HOME/AGENTS.md`. Treat the entire Superagent container and its volumes as
 a single-repository, disposable blast radius:
 

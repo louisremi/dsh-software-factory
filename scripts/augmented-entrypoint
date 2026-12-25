@@ -9,10 +9,12 @@
 # modified: for each baked plugin it lacks, print the command that adds it.
 #
 # Superagent variant: the seed profile also enables dsh-superagent, whose state
-# lives in ${DSH_HOME}/state/superagent. A home without that directory gets
-# either the image's defaults database (paused, Sources and evaluation off) or
-# one seeded from DSH_SUPERAGENT_* / DSH_SUPERAGENT_SEED_FILE; an existing
-# state directory is never touched. An existing profile that does not enable
+# lives in ${DSH_HOME}/state/superagent: a database and a config folder. A home
+# without that directory gets one seeded from DSH_SUPERAGENT_* /
+# DSH_SUPERAGENT_SEED_FILE, or paused with Sources and evaluation off when none
+# is set; an existing state directory is never touched. One from before the
+# config folder needs a manual export: the container refuses to start and
+# prints the command. An existing profile that does not enable
 # the plugin is another Harness's home: the container refuses to start (and
 # still never edits it). Opt-in DSH_SUPERAGENT_FRICTION_LOGS (superagent only)
 # points DSH_AGENTS_HOME at the baked agents-friction directory.
@@ -24,7 +26,7 @@ agents_default=/opt/deepseek-harness-augmented/agents
 agents_headless=/opt/deepseek-harness-augmented/agents-headless
 default_agents_home=/opt/deepseek-harness-augmented/agents
 friction_agents_home=/opt/deepseek-harness-augmented/agents-friction
-superagent_defaults=/opt/deepseek-harness-augmented/superagent/orchestrator.sqlite
+superagent_defaults=/opt/deepseek-harness-augmented/superagent/defaults.json
 superagent_seed_cli=/opt/dsh-superagent/lib/seed.js
 home="${DSH_HOME:-/home/node/.dsh}"
 # Every trailing slash goes (DSH_HOME=/dsh// is /dsh), but / stays /.
@@ -199,6 +201,32 @@ fi
 if [ -e "${superagent_defaults}" ] && [ -e "${profile}/package.json" ] && ! superagent_enabled; then
   echo "augmented: refusing to start: this is the superagent image, but the existing web profile in ${home} does not enable dsh-superagent, so this looks like another Harness's home. Give the superagent its own volume (compose.superagent.yaml does), or use another image variant for this home. To enable the plugin in this profile on purpose: dsh plugin --profile web add --ignore-scripts link:/opt/dsh-superagent, then give it a stateDir in ${profile}/cordis.patch.yml (docs/superagent.md)." >&2
   exit 1
+fi
+
+# Superagent variant, whatever DSH_AUGMENTED_SEED says: a database from before
+# the plugin kept its settings in a config folder. The plugin does not start
+# without that folder, and existing state is never modified here: refuse, and
+# print the one-time export to run by hand. A profile that sets its own
+# `configDir` is left to the plugin, which checks that folder itself.
+if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled \
+    && [ -e "${home}/state/superagent/orchestrator.sqlite" ] \
+    && ! grep -Eqs '^[[:space:]]*configDir:' "${profile}/cordis.patch.yml"; then
+  sa_config_dir="${DSH_SUPERAGENT_CONFIG_DIR:-${home}/state/superagent/config}"
+  sa_config_found=0
+  for sa_config_file in eval executor policy; do
+    for sa_config_ext in yaml yml; do
+      [ ! -e "${sa_config_dir}/${sa_config_file}.${sa_config_ext}" ] || sa_config_found=1
+    done
+  done
+  if [ "${sa_config_found}" = 0 ]; then
+    cat >&2 <<EOF
+augmented: refusing to start: ${home}/state/superagent was created by an older image, which kept the Superagent's settings and prompts in orchestrator.sqlite. This version reads them from ${sa_config_dir}, which has none. Nothing was changed.
+augmented: stop this container, then run this once in a container of this image with the same volumes, environment and user. It backs up the database and exports the settings and prompts; a paused Superagent stays paused:
+augmented-export: cd ${home}/state/superagent && b="before-config-\$(date +%Y%m%d-%H%M%S)" && mkdir -m 0700 "\$b" && cp -p orchestrator.sqlite* "\$b/" && node --no-warnings ${superagent_seed_cli} --export "\$PWD/orchestrator.sqlite"
+augmented: the full docker compose command and how to go back: docs/superagent.md, "Upgrading from an image before dsh 0.4".
+EOF
+    exit 1
+  fi
 fi
 
 if ! is_info_cmd "$@"; then
@@ -435,7 +463,7 @@ if ! is_info_cmd "$@"; then
 fi
 
 # Superagent declarative setup: gh authentication, repository clone, initial
-# orchestrator.sqlite seeding, and default workspace handoff.
+# state seeding (database + config folder), and default workspace handoff.
 if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; then
   # Match upstream's gh-container wrapper and entrypoint, which derive
   # GH_CONFIG_DIR from DSH_HOME when it is empty or still at the default;
@@ -664,23 +692,22 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
     fi
   fi
 
-  # 4. Superagent initial database: only where no state exists yet. Fail closed:
-  # without a seeded DB the plugin would start with its own defaults, which
-  # process as soon as setup succeeds, so a failed seed stops the container
-  # instead (DSH_AUGMENTED_SEED=0 skips it). mv -T fails rather than moving the
-  # seed *into* a state directory that appeared meanwhile.
+  # 4. Superagent initial state: only where none exists yet. The plugin's own
+  # CLI writes the config folder (settings, prompts) and the database (the
+  # pause) together; without declarative settings that is paused, with Sources
+  # and evaluation off. Fail closed: the plugin does not start without a config
+  # folder, so a failed seed stops the container instead (DSH_AUGMENTED_SEED=0
+  # skips it). The folder is staged with the database unless
+  # DSH_SUPERAGENT_CONFIG_DIR puts it elsewhere. mv -T fails rather than moving
+  # the seed *into* a state directory that appeared meanwhile.
   if [ "${DSH_AUGMENTED_SEED:-1}" != 0 ] && [ ! -e "${superagent_state}" ]; then
     seed_stage="${superagent_state}.augmented-seed.$$"
     seed_ok=0
     if mkdir -p "${home}/state" && mkdir -m 0700 "${seed_stage}"; then
-      if [ "${sa_has_config}" = 1 ]; then
-        if [ -n "${seed_json_arg}" ]; then
-          if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --seed-json "${seed_json_arg}"; then seed_ok=1; fi
-        else
-          if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite"; then seed_ok=1; fi
-        fi
+      if [ -n "${seed_json_arg}" ]; then
+        if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite" --seed-json "${seed_json_arg}"; then seed_ok=1; fi
       else
-        if cp "${superagent_defaults}" "${seed_stage}/orchestrator.sqlite"; then seed_ok=1; fi
+        if node --no-warnings "${superagent_seed_cli}" --write "${seed_stage}/orchestrator.sqlite"; then seed_ok=1; fi
       fi
     fi
     if [ "${seed_ok}" = 1 ] \
@@ -694,7 +721,7 @@ if [ -e "${superagent_defaults}" ] && ! is_info_cmd "$@" && superagent_enabled; 
     elif rm -rf "${seed_stage}" && [ -e "${superagent_state}/orchestrator.sqlite" ]; then
       echo "augmented: ${superagent_state} was created meanwhile; leaving it unchanged" >&2
     else
-      echo "augmented: could not seed ${superagent_state} (is ${home} writable by $(current_user)?); not starting, since dsh-superagent would run with its own defaults (not paused). Fix the volume or configuration, or set DSH_AUGMENTED_SEED=0 to start without seeding." >&2
+      echo "augmented: could not seed ${superagent_state} (is ${home} writable by $(current_user)? see the error above); not starting, since dsh-superagent does not run without its settings. Fix the volume or configuration, or set DSH_AUGMENTED_SEED=0 to start without seeding (and without the Superagent)." >&2
       exit 1
     fi
   fi

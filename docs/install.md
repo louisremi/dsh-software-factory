@@ -364,6 +364,10 @@ docker compose exec deepseek-harness dsh plugin --profile web remove @louisremi/
 docker compose exec deepseek-harness dsh plugin --profile web remove @louisremi/dsh-docker-adapter
 ```
 
+**Superagent variant:** a volume from an image before dsh 0.4 needs a one-time
+export of the Superagent's settings; the container refuses to start until then
+(see [Upgrading from an image before dsh 0.4](superagent.md#upgrading-from-an-image-before-dsh-04)).
+
 If you created your volume with an earlier image and `dsh plugin add` fails with
 `ERR_PNPM_UNEXPECTED_STORE`, run upstream's one-time migration
 (`dsh-market-repair-store`, see upstream's README). Alternatively, back up
