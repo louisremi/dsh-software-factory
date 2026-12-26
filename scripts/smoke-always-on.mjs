@@ -75,6 +75,8 @@ try {
     };
     const ctx = new Context();
     ctx.provide('sandboxPolicy', policy);
+    const sessions = { get: (id) => (id === 's' ? { id: 's', seq: 0 } : undefined) };
+    ctx.provide('sessions', sessions);
     const fs = new SandboxedFileSystem(ctx, { cwd: workspace, diffBasisMaxBytes: 1 << 20 });
     const workspaceFiles = new WorkspaceFiles(ctx, {
       maxBytes: 2 << 20,
@@ -88,7 +90,7 @@ try {
       fs,
       sandboxPolicy: policy,
       workspaceFiles,
-      sessions: { get: (id) => (id === 's' ? { id } : undefined) },
+      sessions,
       get: () => undefined,
       // What the download routes read besides fs (unused by the checks here).
       sessionQuery: { readEvent: async () => Promise.reject(new Error('unused')) },
@@ -117,8 +119,19 @@ try {
   // --- save.file (every version) ---------------------------------------------
   const file = join(workspace, 'a.txt');
   writeFileSync(file, 'one\r\n');
-  const versionOf = async (path) =>
-    (await host('workspace-write').workspaceFiles.stat({ sessionId: 's', workspaceRoot: workspace }, path, AbortSignal.timeout(5000))).version;
+  const versionOf = async (path) => {
+    const files = host('workspace-write').workspaceFiles;
+    const scope =
+      typeof files.scopeOf === 'function'
+        ? await files.scopeOf('s')
+        : { sessionId: 's', workspaceRoot: workspace };
+    // dsh 0.4.0-alpha.2 replaced the workspace-root scope with authorized
+    // host/root bindings and takes an absolute { path } location.
+    const result = Array.isArray(scope?.roots)
+      ? await files.stat(scope, { path: join(workspace, path) }, AbortSignal.timeout(5000))
+      : await files.stat(scope, path, AbortSignal.timeout(5000));
+    return result.version;
+  };
 
   await check('workspace-write saves inside the workspace (version-checked, atomic)', async () => {
     assert.equal(await save('workspace-write', { path: 'a.txt', content: 'two\r\n', expectedVersion: await versionOf('a.txt') }), 200);
