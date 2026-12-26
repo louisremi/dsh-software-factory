@@ -9,7 +9,7 @@ pre-installed and enabled. That is a research prototype, not an official
 DeepSeek product: an orchestrator that watches a GitHub repository (or Feishu
 chats), decides which requests become work under a Policy you write, and runs
 an Executor Session per Ticket. It is built from **our fork**,
-[louisremi/dsh-superagent-prototype](https://github.com/louisremi/dsh-superagent-prototype)
+[DshSoftwareFactory/dsh-superagent-prototype](https://github.com/DshSoftwareFactory/dsh-superagent-prototype)
 (branch `augmented`), not the stock prototype. The fork carries the
 container-compatibility changes of upstream's own `-superagent.1` image
 (runzhliu/deepseek-harness-docker's `superagent/container-compat.patch`), as
@@ -62,7 +62,7 @@ without that directory gets a state that is **paused, with every Source and
 evaluation off** (with the GitHub CLI pre-filled to `/usr/local/bin/gh`).
 Nothing is processed and no repository is touched until you set it up in the
 **Superagent** sidebar entry (the prototype's
-[deployment guide](https://github.com/louisremi/dsh-superagent-prototype/blob/augmented/docs/006-deployment.md)
+[deployment guide](https://github.com/DshSoftwareFactory/dsh-superagent-prototype/blob/augmented/docs/006-deployment.md)
 covers accounts and settings). An existing profile or state is never
 modified. The superagent image **refuses to start** on a home whose existing
 `web` profile does not enable the plugin (even with `DSH_AUGMENTED_SEED=0`):
@@ -105,7 +105,7 @@ Start from the defaults, then edit them:
 ```bash
 mkdir superagent-config
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/superagent-config:/config" \
-  --entrypoint node docker.io/louisremi/dsh-software-factory:superagent \
+  --entrypoint node ghcr.io/dshsoftwarefactory/dsh-software-factory:superagent \
   --no-warnings /opt/dsh-superagent/lib/seed.js --init /config
 ```
 
@@ -503,7 +503,7 @@ warning and is ignored whatever its value.
 - **What gets filed:** before finishing a task or handing off a ticket, if the
   agent hit friction with the harness, container tools, sandbox, `AGENTS.md` or
   `dsh-superagent` (not bugs in the watched project itself), it files at most
-  one `[friction]` issue per session on `louisremi/dsh-software-factory`, using
+  one `[friction]` issue per session on `DshSoftwareFactory/dsh-software-factory`, using
   the container's existing `gh` authentication. It first searches open issues
   and comments on an existing one instead of duplicating it. It tries
   `--label friction-log` and, if labeling fails, checks that the issue was not
@@ -512,20 +512,20 @@ warning and is ignored whatever its value.
   failing the task. On the watched repository the agent says in its final
   handoff only that a friction report was filed, without a link.
 - **Token requirements:** filing needs a token that may open issues on
-  `louisremi/dsh-software-factory`. A fine-grained token scoped to your single
+  `DshSoftwareFactory/dsh-software-factory`. A fine-grained token scoped to your single
   target repository (the hardening advice above) cannot, so every attempt is
   skipped silently and nothing is reported; a classic token with `public_repo`
   works but is broader than that advice. Labels only apply when the account
   has triage rights on the repository: GitHub drops them silently for other
   accounts, and you cannot create the label on a repository you do not
   maintain. They matter only when the Superagent watches
-  `louisremi/dsh-software-factory` itself.
+  `DshSoftwareFactory/dsh-software-factory` itself.
 - **Disclosures that cannot be redacted:** each issue is publicly authored by
   the container's GitHub account, with its login, creation time and activity
   pattern. A bot account named after your organization or project therefore
   links your deployment to it, however clean the issue body is. Use a generic
   account name if that matters.
-- **Privacy and prompt-injection caveat:** `louisremi/dsh-software-factory` is
+- **Privacy and prompt-injection caveat:** `DshSoftwareFactory/dsh-software-factory` is
   a public repository. The instructions require strict redaction (no target
   repository name/URL, issue/PR links, source code, proprietary file paths,
   secrets, tokens, hostnames or user identities; only generic harness friction
@@ -534,7 +534,7 @@ warning and is ignored whatever its value.
   prompt-injection risks before enabling it on repositories with sensitive code
   or untrusted public contributors. `api.github.com` is on the egress
   allowlist, so the egress overlay does not stop a prompt-injected agent from
-  posting there. If the Superagent watches `louisremi/dsh-software-factory`
+  posting there. If the Superagent watches `DshSoftwareFactory/dsh-software-factory`
   itself, keep the agent's GitHub account out of `allowed` (and keep proactive
   `eval.mode` in mind) so its own friction issues do not loop back as work.
 

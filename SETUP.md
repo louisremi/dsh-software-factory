@@ -6,13 +6,24 @@ Day-to-day use is in [README.md](README.md) and [docs/install.md](docs/install.m
 
 ## Steps
 
-1. **Docker Hub:** secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (access
-   token with read/write). The first publish creates the public repository
-   `louisremi/dsh-software-factory`.
+1. **Images** go to GHCR as `ghcr.io/dshsoftwarefactory/dsh-software-factory`,
+   pushed with the workflow's own `GITHUB_TOKEN`; the build cache goes to
+   `dsh-software-factory-buildcache`.
+   - Organization settings → Packages: allow *Public* packages.
+   - The image package must exist and be public before the first release:
+     [scripts/registry.sh](scripts/registry.sh) reads it anonymously and refuses
+     to guess a tag otherwise. Push any image to it from a workflow of this
+     repository, then package settings → *Change visibility* → *Public* (new
+     packages are private, and there is no API for this). Do the same for the
+     cache package after the first build on `main`, so that fork PRs can read it.
+   - Secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a read-only access
+     token) only avoid Docker Hub's rate limits when CI pulls the upstream image
+     and Renovate looks up its tags.
 2. **Renovate** runs as a private GitHub App of your own (Settings → Developer
    settings → GitHub Apps → New GitHub App):
    - Webhook: uncheck *Active* (the URL is then no longer required). No
-     callback URL, no setup URL. *Only on this account*.
+     callback URL, no setup URL. *Only on this account*,
+     so the organization that owns this repository must own the app.
    - Repository permissions: Contents, Pull requests, Issues, Workflows,
      Commit statuses = read & write; Checks = read-only; Metadata = read-only
      (mandatory).
@@ -48,7 +59,7 @@ Day-to-day use is in [README.md](README.md) and [docs/install.md](docs/install.m
 ## The same settings via `gh`
 
 ```bash
-R=louisremi/dsh-software-factory
+R=DshSoftwareFactory/dsh-software-factory
 gh repo edit $R --delete-branch-on-merge
 gh secret set DOCKERHUB_USERNAME -R $R; gh secret set DOCKERHUB_TOKEN -R $R
 gh variable set RENOVATE_APP_CLIENT_ID -R $R
@@ -75,9 +86,8 @@ EOF
 
 ## Releases
 
-Publishing needs no extra secrets: `ci.yml` pushes with the Docker Hub secrets
-above and creates releases with the workflow's own `GITHUB_TOKEN`
-(`contents: write` on the `publish` job only). A release created by hand
+Publishing needs no extra secrets: `ci.yml` pushes images and creates releases with the
+workflow's own `GITHUB_TOKEN` (`contents: write` on the `publish` job only). A release created by hand
 (`gh release create "$(scripts/next-tag.sh)" --generate-notes`) is built from
 its commit, which must be on `main`, and must be tagged `<X-rN>-augmented.<N>`
 (the default variant's tag; CI publishes the four variant tags for that N).

@@ -6,7 +6,7 @@ section).
 
 ## What this repository is
 
-It builds `docker.io/louisremi/dsh-software-factory`: a derivative of
+It builds `ghcr.io/dshsoftwarefactory/dsh-software-factory`: a derivative of
 **every upstream `runzhliu/deepseek-harness` image except `-market`**, kept as
 close to upstream as possible. One Dockerfile, four variants (`VARIANT` build
 arg), each `FROM` the matching upstream image of the same release `<X-rN>`:
@@ -54,7 +54,7 @@ below). On top of each base it adds only:
 6. **superagent variant only**: removes Chromium, `chromium-docker` and the
    Xvfb/noVNC desktop stack (`DSH_DESKTOP_ENABLED=0`, `CHROMIUM_FLAVOR=none`;
    browsing comes from an optional isolated sidecar, issue #310), and adds our
-   fork of the DSH Super Agent prototype (louisremi/dsh-superagent-prototype,
+   fork of the DSH Super Agent prototype (DshSoftwareFactory/dsh-superagent-prototype,
    branch `augmented`, pinned by commit `ARG SUPERAGENT_REVISION` + tarball
    `SUPERAGENT_SHA256`), built in a builder stage with the fork's own lockfile,
    type-check and tests, packed into `/opt/dsh-superagent`, linked **enabled**
@@ -115,6 +115,7 @@ short; do not put repository instructions there.
 | `scripts/write-manifest.sh` | Produces `/opt/devtools/MANIFEST.txt`, the inventory used to skip no-op weekly publishes. |
 | `scripts/base-pin.sh` | Sourced by `static-check.sh` and `smoke.sh`: reads a base image pin out of the Dockerfile and the dsh version it names (`base_pin`, `base_tag_of`, `base_dsh_version_of`). |
 | `scripts/tag-scheme.sh` | Image name, tag suffix, variants, moving tags, each variant's upstream base (`VARIANT_BASE`) and tag infix (`VARIANT_INFIX`), defined once (sourced by `next-tag.sh`, `release-plan.sh`, `smoke.sh` and `ci.yml`). The Dockerfile restates the superagent → bwrap base in one line that `static-check.sh` compares. |
+| `scripts/registry.sh` | Sourced by `next-tag.sh` and `release-plan.sh`: anonymous GHCR lookups (pull token, every tag, one tag's status) that fail instead of guessing. |
 | `scripts/next-tag.sh` | Computes the next release tag `<X-rN>-augmented.<N>`. |
 | `scripts/release-plan.sh` | Publish decision, release-tag validation and per-variant tags, used by `ci.yml` (offline-tested by `static-check.sh`). |
 | `compose.yaml`, `compose.bwrap.yaml`, `compose.superagent.yaml`, `.env.superagent.example`, `compose.superagent-egress.yaml`, `superagent/` | Example deployment (mirrors upstream's hardening), the overlay for the bwrap variant, the one for the superagent variant (its own project `dsh-superagent`, its own home and workspace volumes, `DSH_DESKTOP_ENABLED=0` by default with web-only healthcheck, CPU/memory bounds, `DSH_SUPERAGENT_WORKSPACE`, its tag, `DSH_SUPERAGENT_PUBLIC_PORT`, `DSH_SUPERAGENT_TRUSTED_HOSTS`, optional declarative setup env vars, and opt-in `DSH_SUPERAGENT_FRICTION_LOGS` backed by `superagent/friction-log.md`; static-check keeps that isolation), and the optional Squid egress-allowlist overlay (`internal: true` network, blocks private/metadata/tailnet IPs; its `ingress` service, `superagent/ingress-forward.cjs`, publishes the panel port, since Docker publishes none for an internal-only container). |
@@ -151,7 +152,7 @@ short; do not put repository instructions there.
   variants of different upstream releases (static-check enforces it). The
   superagent variant adds no base: it is built `FROM` the bwrap one.
 - **The superagent variant builds our fork, not upstream's prototype.** Its
-  source is a commit of louisremi/dsh-superagent-prototype `augmented`, pinned
+  source is a commit of DshSoftwareFactory/dsh-superagent-prototype `augmented`, pinned
   with the tarball's sha256 (refresh it with
   `python3 scripts/refresh-checksums.py --tool dsh-superagent`, never by
   hand), and the build runs the fork's frozen lockfile, type-check and tests.
@@ -270,8 +271,10 @@ release (tool bumps, Debian security rebuilds), across variants. The release
 others. Never publish by hand over an existing tag (CI re-checks all four
 are free right before pushing). Releases from before the variant split are
 named after the bwrap tag (`…-bwrap.1-augmented.1`) and remain valid release
-baselines. Earlier schemes (`-dev.N` on `louisremi/deepseek-harness-dev`
-and `-devkit`) are retired: they are neither publishable nor a release baseline.
+baselines. Images up to `0.4.0-alpha.1-r1-augmented.2` were published on Docker
+Hub (`louisremi/dsh-software-factory`, no longer updated). Earlier schemes
+(`-dev.N` on `louisremi/deepseek-harness-dev` and `-devkit`) are retired: they
+are neither publishable nor a release baseline.
 Publishing is release-driven: only an upstream-pin change on `main`, the
 weekly run (if a manifest changed) and a maintainer-created GitHub Release
 publish. A tool/library/plugin bump merging does not publish by itself, and

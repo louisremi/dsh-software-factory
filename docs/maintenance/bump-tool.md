@@ -71,7 +71,7 @@ like an npm plugin.
 
 ## dsh-superagent (superagent variant: `ARG SUPERAGENT_REVISION`)
 
-Renovate follows the tip of louisremi/dsh-superagent-prototype `augmented`
+Renovate follows the tip of DshSoftwareFactory/dsh-superagent-prototype `augmented`
 and refreshes `SUPERAGENT_SHA256` with
 `python3 scripts/refresh-checksums.py --tool dsh-superagent` (never by hand:
 it also checks that the tarball is the pinned commit). Only the superagent

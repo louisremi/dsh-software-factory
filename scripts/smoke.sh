@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke-test a built louisremi/dsh-software-factory image.
+# Smoke-test a built DshSoftwareFactory/dsh-software-factory image.
 #
 #   scripts/smoke.sh <image> [default|bwrap|ungoogled|superagent]
 #
@@ -822,7 +822,7 @@ pass "cross-site fence: a page load of / reaches the app (200 signed in, 401 sig
 logged "${main}" -q 'augmented: seeded' || fail "entrypoint did not seed the fresh volume"
 
 # The superagent variant: its panel API answers only a signed-in owner, through
-# the same-origin and published-port checks of our fork (louisremi/
+# the same-origin and published-port checks of our fork (DshSoftwareFactory/
 # dsh-superagent-prototype `augmented`), and a fresh volume starts paused with
 # every Source and evaluation off. Restarting keeps what was saved.
 if [[ "${variant}" == superagent ]]; then

@@ -17,7 +17,7 @@ plugin it lacks.
 
 ## dsh-always-on (on)
 
-[@louisremi/dsh-always-on](https://github.com/louisremi/dsh-always-on). The
+[@louisremi/dsh-always-on](https://github.com/DshSoftwareFactory/dsh-always-on). The
 Harness runs remotely, so "show file location" and "Open in app" have no
 desktop to reach. This plugin replaces them with **Download file**, **Show
 files** (sidebar explorer) and an in-browser **Edit** button, and adds file
@@ -42,7 +42,7 @@ must keep it (see [Behind a reverse proxy](install.md#behind-a-reverse-proxy)).
 
 ## dsh-github-login (on)
 
-[@louisremi/dsh-github-login](https://github.com/louisremi/dsh-github-login).
+[@louisremi/dsh-github-login](https://github.com/DshSoftwareFactory/dsh-github-login).
 **Recommended sign-in** for DSH Software Factory (all variants): adds a
 **"Login with GitHub"** button on `/` backed by a zero-permission GitHub App
 (OAuth 2.0 + PKCE `S256`) and a static allowlist of GitHub accounts (with
@@ -52,7 +52,7 @@ always keeps working. Setup: [github-login.md](github-login.md).
 
 ## dsh-oidc-login (on)
 
-[@louisremi/dsh-oidc-login](https://github.com/louisremi/dsh-oidc-login).
+[@louisremi/dsh-oidc-login](https://github.com/DshSoftwareFactory/dsh-oidc-login).
 Alternative sign-in through a self-hosted OpenID Connect provider (for example
 a passkey-only Pocket ID) instead of GitHub or the launch-token link. It does
 nothing until `DSH_OIDC_ISSUER` is set, and the token link always keeps

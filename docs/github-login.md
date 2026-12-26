@@ -6,7 +6,7 @@ those still needs the token or a device that is already signed in.
 
 The recommended way to sign in to **DSH Software Factory** from any browser or
 phone — across every variant, personal Harness and Superagent alike — is the
-bundled [@louisremi/dsh-github-login](https://github.com/louisremi/dsh-github-login)
+bundled [@louisremi/dsh-github-login](https://github.com/DshSoftwareFactory/dsh-github-login)
 plugin. It puts a **"Login with GitHub"** button on `/` backed by a
 **zero-permission GitHub App** (OAuth 2.0 + PKCE `S256`) and an explicit
 allowlist of GitHub accounts. No extra sidecar container is required.
@@ -24,7 +24,7 @@ allowlist of GitHub accounts. No extra sidecar container is required.
   **fails closed**.
 
 If you prefer a fully self-hosted, passkey-only identity provider instead of
-GitHub, [@louisremi/dsh-oidc-login](https://github.com/louisremi/dsh-oidc-login)
+GitHub, [@louisremi/dsh-oidc-login](https://github.com/DshSoftwareFactory/dsh-oidc-login)
 also ships enabled in every variant — see [Sign in with Pocket ID](pocket-id.md).
 
 ## 1. Create a zero-permission GitHub App

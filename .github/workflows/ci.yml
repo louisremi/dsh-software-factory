@@ -57,7 +57,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IMAGE: docker.io/louisremi/dsh-software-factory
+  IMAGE: ghcr.io/dshsoftwarefactory/dsh-software-factory
 
 jobs:
   validate:
@@ -128,7 +128,7 @@ jobs:
               echo "::error::Release ${RELEASE_TAG} points at a commit that is not on main; only reviewed code may be published."
               exit 1
             fi
-            scripts/release-plan.sh tag-free "${RELEASE_TAG}" "${IMAGE#docker.io/}"
+            scripts/release-plan.sh tag-free "${RELEASE_TAG}" "${IMAGE#ghcr.io/}"
           fi
           # Fails (instead of guessing) when the GitHub API is unavailable.
           scripts/release-plan.sh decide "${EVENT}" "${REF}" "${BEFORE}" | tee -a "$GITHUB_OUTPUT"
@@ -218,13 +218,13 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      packages: write # GHCR build cache (skipped on fork PRs)
+      packages: write # GHCR images and build cache (skipped on fork PRs)
     env:
       ENABLED: ${{ needs.validate.outputs.image_changed == 'true' || needs.validate.outputs.publish == 'true' }}
       PUBLISH: ${{ needs.validate.outputs.publish == 'true' }}
       LOCAL_TAG: deepseek-harness-augmented:ci-${{ matrix.variant }}
-      CACHE_REF: ghcr.io/${{ github.repository }}:buildcache-${{ matrix.variant }}-${{ matrix.arch }}
-      BWRAP_CACHE_REF: ghcr.io/${{ github.repository }}:buildcache-bwrap-${{ matrix.arch }}
+      CACHE_REF: ghcr.io/dshsoftwarefactory/dsh-software-factory-buildcache:${{ matrix.variant }}-${{ matrix.arch }}
+      BWRAP_CACHE_REF: ghcr.io/dshsoftwarefactory/dsh-software-factory-buildcache:bwrap-${{ matrix.arch }}
     steps:
       - name: Skip (no image inputs changed)
         if: env.ENABLED != 'true'
@@ -253,10 +253,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # GHCR hosts the BuildKit registry cache (no 10 GB GHA quota limit, and
-      # OCI layer deduplication across variants). PRs read only; main/schedule/
-      # release builds refresh the shared cache.
-      - name: Log in to GHCR (build cache)
+      # GHCR hosts our images and, in a package of its own, the BuildKit
+      # registry cache (no 10 GB GHA quota limit, and OCI layer deduplication
+      # across variants). PRs only read the cache; main/schedule/release builds
+      # refresh it.
+      - name: Log in to GHCR (images and build cache)
         if: env.ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -351,6 +352,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write # create the GitHub Release after the images are pushed
+      packages: write # push the multi-arch tags to GHCR
     concurrency:
       group: publish
       cancel-in-progress: false
@@ -364,8 +366,9 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Decide whether to publish
         id: decide
@@ -417,7 +420,7 @@ jobs:
           LATEST: ${{ needs.validate.outputs.latest }}
         run: |
           set -euo pipefail
-          repo="${IMAGE#docker.io/}"
+          repo="${IMAGE#ghcr.io/}"
           if [[ "${{ github.event_name }}" == "release" ]]; then
             tag="${RELEASE_TAG}" # format and branch validated in `validate`
           else
