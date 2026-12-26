@@ -473,6 +473,12 @@ a single-repository, disposable blast radius:
   overlay in CI. Never place a
   container holding `/var/run/docker.sock` (such as `tsdproxy`) on the
   Superagent's network without isolating its admin interface.
+- **Never add a Tailscale SSH rule whose source is the Superagent host's tag.**
+  A container's tailnet traffic leaves with the host's identity; Tailscale SSH
+  replaces SSH keys with that identity, so a rule naming the host also logs
+  the Superagent in without a key, and a tailnet policy cannot tell it from the
+  host or another Harness. The Superagent reads text other people can write.
+  To give a container access to a machine, give it an SSH key.
 - **Mount only the target project** (`DSH_SUPERAGENT_WORKSPACE`), never a
   Docker socket, personal home directory, or unrelated repos. One instance
   serves one repository. Deeper per-ticket privilege separation (e.g., running
