@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# louisremi/dsh-software-factory
+# DshSoftwareFactory/dsh-software-factory
 #
 # One Dockerfile, four variants, each built FROM the matching upstream
 # runzhliu/deepseek-harness image (https://github.com/runzhliu/deepseek-harness-docker):
@@ -12,7 +12,7 @@
 #
 # superagent is the bwrap variant with Chromium, chromium-docker and the desktop
 # stack (Xvfb/noVNC) removed, plus our fork of the DSH Super Agent prototype
-# (louisremi/dsh-superagent-prototype, branch `augmented`), built from a pinned,
+# (DshSoftwareFactory/dsh-superagent-prototype, branch `augmented`), built from a pinned,
 # checksummed commit and seeded enabled in the `web` profile with processing
 # paused and every Source off (docs/superagent.md).
 #
@@ -50,7 +50,7 @@ ARG VARIANT=default
 # a commit of its `augmented` branch. SUPERAGENT_SHA256 is the sha256 of the
 # codeload tarball of that commit: `python3 scripts/refresh-checksums.py
 # --tool dsh-superagent` recomputes it (Renovate runs it on every bump).
-# renovate-git-refs: depName=dsh-superagent packageName=https://github.com/louisremi/dsh-superagent-prototype branch=augmented
+# renovate-git-refs: depName=dsh-superagent packageName=https://github.com/DshSoftwareFactory/dsh-superagent-prototype branch=augmented
 ARG SUPERAGENT_REVISION=3b35062b632f1d56a43dff69575ae16f380bcc0d
 ARG SUPERAGENT_SHA256=e9f8a67ab153e8725d45aac195a7862ce87cb18795db0cbe1f572a63e87d4e8e
 # Where the superagent variant puts the plugin and its defaults (defaults.json,
@@ -104,7 +104,7 @@ ENV HOME=/tmp/superagent-build-home \
 RUN set -eux; \
     curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 20 \
       --output /tmp/superagent.tar.gz \
-      "https://codeload.github.com/louisremi/dsh-superagent-prototype/tar.gz/${SUPERAGENT_REVISION}"; \
+      "https://codeload.github.com/DshSoftwareFactory/dsh-superagent-prototype/tar.gz/${SUPERAGENT_REVISION}"; \
     echo "${SUPERAGENT_SHA256}  /tmp/superagent.tar.gz" | sha256sum --check --strict -; \
     tar -xzf /tmp/superagent.tar.gz --strip-components=1 -C /build; \
     rm /tmp/superagent.tar.gz; \
@@ -681,8 +681,8 @@ ARG IMAGE_VERSION=dev
 ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.title="DeepSeek Harness, augmented (${VARIANT})" \
       org.opencontainers.image.description="The ${VARIANT} variant of dsh-software-factory: the upstream runzhliu/deepseek-harness image in the ...base label, with a SameSite=Lax session cookie, cross-site page loads admitted, developer tooling, pre-installed dsh plugins and a model-facing AGENTS.md; the superagent variant adds our dsh-superagent fork (...superagent.* labels)" \
-      org.opencontainers.image.source="https://github.com/louisremi/dsh-software-factory" \
-      org.opencontainers.image.url="https://github.com/louisremi/dsh-software-factory" \
+      org.opencontainers.image.source="https://github.com/DshSoftwareFactory/dsh-software-factory" \
+      org.opencontainers.image.url="https://github.com/DshSoftwareFactory/dsh-software-factory" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.revision="${IMAGE_REVISION}" \
@@ -708,7 +708,7 @@ ENV DSH_DESKTOP_ENABLED=0 \
     DISPLAY=
 ARG SUPERAGENT_REVISION
 ARG SUPERAGENT_SHA256
-LABEL io.github.louisremi.deepseek-harness-augmented.superagent.source="https://github.com/louisremi/dsh-superagent-prototype" \
+LABEL io.github.louisremi.deepseek-harness-augmented.superagent.source="https://github.com/DshSoftwareFactory/dsh-superagent-prototype" \
       io.github.louisremi.deepseek-harness-augmented.superagent.revision="${SUPERAGENT_REVISION}" \
       io.github.louisremi.deepseek-harness-augmented.superagent.sha256="${SUPERAGENT_SHA256}"
 # hadolint ignore=DL3006

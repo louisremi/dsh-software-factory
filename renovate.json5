@@ -1,4 +1,4 @@
-// Renovate repository config for louisremi/dsh-software-factory.
+// Renovate repository config for DshSoftwareFactory/dsh-software-factory.
 //
 // Renovate (self-hosted, .github/workflows/renovate.yml) is the update
 // detector: it watches the upstream DSH image and every tool baked into our
@@ -216,7 +216,7 @@
         installTools: {python: {}},
       },
       prBodyNotes: [
-        'New commit on louisremi/dsh-superagent-prototype `augmented`. CI rebuilds the superagent variant: the fork\'s type-check, tests and build run in the image build, and dsh\'s own compatibility check must accept it (it ships enabled).',
+        'New commit on DshSoftwareFactory/dsh-superagent-prototype `augmented`. CI rebuilds the superagent variant: the fork\'s type-check, tests and build run in the image build, and dsh\'s own compatibility check must accept it (it ships enabled).',
       ],
     },
     {

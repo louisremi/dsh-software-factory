@@ -11,9 +11,12 @@
 # the base is ARG BASE_<VARIANT_BASE[variant]> in the Dockerfile, plus one
 # moving tag per variant.
 # Renaming the scheme? Change it here, then the docs and IMAGE in ci.yml
-# (static-check.sh checks that ci.yml agrees with IMAGE_REPO and VARIANTS).
+# (static-check.sh checks that ci.yml agrees with IMAGE_REGISTRY, IMAGE_REPO and
+# VARIANTS).
 # shellcheck disable=SC2034 # used by the scripts that source this file
-IMAGE_REPO=louisremi/dsh-software-factory
+IMAGE_REGISTRY=ghcr.io
+# shellcheck disable=SC2034
+IMAGE_REPO=dshsoftwarefactory/dsh-software-factory # GHCR names are lowercase
 TAG_SUFFIX=augmented
 VARIANTS=(default bwrap ungoogled superagent)
 declare -A MOVING_TAGS=([default]=latest [bwrap]=bwrap [ungoogled]=ungoogled [superagent]=superagent)

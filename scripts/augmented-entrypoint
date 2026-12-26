@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entrypoint of louisremi/dsh-software-factory: seed the `web` profile,
+# Entrypoint of DshSoftwareFactory/dsh-software-factory: seed the `web` profile,
 # resolve optional file-backed secrets and declarative Superagent setup, then
 # hand over to upstream's entrypoint unchanged.
 #
@@ -346,7 +346,7 @@ fi
 
 # Opt-in friction-log mode (superagent variant only): switches DSH_AGENTS_HOME
 # to the baked agents-friction directory so agents file sanitized harness
-# friction logs on louisremi/dsh-software-factory. Toggleable across restarts
+# friction logs on DshSoftwareFactory/dsh-software-factory. Toggleable across restarts
 # even on existing volumes.
 if ! is_info_cmd "$@" && [ -n "${DSH_SUPERAGENT_FRICTION_LOGS:-}" ]; then
   if [ ! -f "${friction_agents_home}/AGENTS.md" ]; then
@@ -373,7 +373,7 @@ if ! is_info_cmd "$@" && [ -n "${DSH_SUPERAGENT_FRICTION_LOGS:-}" ]; then
       fi
       DSH_AGENTS_HOME="${friction_agents_home}"
       export DSH_AGENTS_HOME
-      echo "augmented: friction-log mode enabled (DSH_AGENTS_HOME=${DSH_AGENTS_HOME}); agents may file sanitized friction logs on louisremi/dsh-software-factory" >&2
+      echo "augmented: friction-log mode enabled (DSH_AGENTS_HOME=${DSH_AGENTS_HOME}); agents may file sanitized friction logs on DshSoftwareFactory/dsh-software-factory" >&2
     fi
     unset _friction_mode _friction_cur
   fi

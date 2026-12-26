@@ -14,7 +14,7 @@ still needs the token or a signed-in device.
 
 To sign in from any device on its own (including the installed PWA) through a
 real login, run a self-hosted [Pocket ID](https://pocket-id.org) next to dsh.
-The bundled [dsh-oidc-login](https://github.com/louisremi/dsh-oidc-login)
+The bundled [dsh-oidc-login](https://github.com/DshSoftwareFactory/dsh-oidc-login)
 plugin sends your browser from `<DSH_OIDC_PUBLIC_URL>/auth/login` to Pocket ID.
 Once Pocket ID vouches for you, the plugin gives the browser **its own signed
 session cookie**, which dsh accepts through the plugin's authentication

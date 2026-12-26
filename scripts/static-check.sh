@@ -121,9 +121,9 @@ superagent_build() {
   [[ "${rev}" =~ ^[0-9a-f]{40}$ ]] || { echo "  SUPERAGENT_REVISION must be a 40-hex commit, got '${rev}'" >&2; return 1; }
   [[ "${sha}" =~ ^[0-9a-f]{64}$ ]] || { echo "  SUPERAGENT_SHA256 must be a sha256, got '${sha}'" >&2; return 1; }
   grep -B1 -E '^ARG SUPERAGENT_REVISION=' Dockerfile \
-    | grep -qxF '# renovate-git-refs: depName=dsh-superagent packageName=https://github.com/louisremi/dsh-superagent-prototype branch=augmented' \
+    | grep -qxF '# renovate-git-refs: depName=dsh-superagent packageName=https://github.com/DshSoftwareFactory/dsh-superagent-prototype branch=augmented' \
     || { echo "  SUPERAGENT_REVISION lacks its renovate annotation (git-refs, branch augmented)" >&2; return 1; }
-  if ! { grep -qF 'https://codeload.github.com/louisremi/dsh-superagent-prototype/tar.gz/${SUPERAGENT_REVISION}' Dockerfile \
+  if ! { grep -qF 'https://codeload.github.com/DshSoftwareFactory/dsh-superagent-prototype/tar.gz/${SUPERAGENT_REVISION}' Dockerfile \
     && grep -qF 'echo "${SUPERAGENT_SHA256}  /tmp/superagent.tar.gz" | sha256sum --check --strict -' Dockerfile \
     && grep -qF 'corepack pnpm install --frozen-lockfile --ignore-scripts;' Dockerfile \
     && grep -qF 'corepack pnpm exec vitest run' Dockerfile \
@@ -201,12 +201,17 @@ check "three upstream bases (default, -bwrap.N, -ungoogled.N) pinned by tag+dige
 
 step "tag scheme (scripts/tag-scheme.sh)"
 tag_scheme_consistent() {
-  local IMAGE_REPO TAG_SUFFIX VARIANTS rc=0 v
+  local IMAGE_REGISTRY IMAGE_REPO TAG_SUFFIX VARIANTS rc=0 v ref
   declare -A MOVING_TAGS VARIANT_BASE VARIANT_INFIX
   # shellcheck source=scripts/tag-scheme.sh
   . scripts/tag-scheme.sh
-  grep -qxF "  IMAGE: docker.io/${IMAGE_REPO}" .github/workflows/ci.yml \
-    || { echo "  ci.yml IMAGE is not docker.io/${IMAGE_REPO}" >&2; rc=1; }
+  ref="${IMAGE_REGISTRY}/${IMAGE_REPO}"
+  [[ "${ref}" == "${ref,,}" ]] || { echo "  image names must be lowercase: ${ref}" >&2; rc=1; }
+  grep -qxF "  IMAGE: ${ref}" .github/workflows/ci.yml \
+    || { echo "  ci.yml IMAGE is not ${ref}" >&2; rc=1; }
+  # The build cache has a package of its own, or its tags would sit among the images'.
+  [[ "$(grep -cE "^      (BWRAP_)?CACHE_REF: ${ref//./\\.}-buildcache:" .github/workflows/ci.yml)" == 2 ]] \
+    || { echo "  ci.yml CACHE_REF and BWRAP_CACHE_REF must use ${ref}-buildcache" >&2; rc=1; }
   local joined; joined="$(IFS=,; echo "${VARIANTS[*]}")"
   grep -qxF "        variant: [${joined//,/, }]" .github/workflows/ci.yml \
     || { echo "  ci.yml build matrix variants differ from VARIANTS" >&2; rc=1; }
@@ -228,7 +233,7 @@ tag_scheme_consistent() {
   [[ "$(grep -cF 'base_variant="${VARIANT}"; [ "${VARIANT}" != superagent ] || base_variant=bwrap;' Dockerfile)" == 2 ]] \
     || { echo "  the Dockerfile's contract and manifest steps must both derive base_variant with the shared line (superagent -> bwrap)" >&2; rc=1; }
   # The suffix and image name must only be spelled in tag-scheme.sh.
-  if grep -nF -e "-${TAG_SUFFIX}." -e "${IMAGE_REPO}" scripts/next-tag.sh scripts/release-plan.sh >&2; then
+  if grep -nF -e "-${TAG_SUFFIX}." -e "${IMAGE_REPO}" scripts/next-tag.sh scripts/release-plan.sh scripts/registry.sh >&2; then
     echo "  hardcoded image name or tag suffix above; use IMAGE_REPO / TAG_SUFFIX" >&2; rc=1
   fi
   return "${rc}"
@@ -341,20 +346,44 @@ release_plan_tests() {
   d_is "$(printf 'publish=true\nlatest=false')"  ""      decide release refs/tags/x ""
   git -C "${t}" checkout -q main
 
-  # tag-free checks every variant's tag (fake Docker Hub: only the bwrap tag exists)
-  printf '#!/bin/sh\nfor a; do case "$a" in *-bwrap.2-augmented.5) echo 200; exit 0;; esac; done\necho 404\n' > "${fb}/curl"; chmod +x "${fb}/curl"
-  if PATH="${fb}:${PATH}" rp_env "${rp}" tag-free "${up}-augmented.5" >/dev/null 2>&1; then
+  # tag-free and next-tag against a fake registry: FAKE_TAGS are the tags it
+  # has (served two per page), FAKE_MODE an outage or a private package.
+  cat > "${fb}/curl" <<'FAKE'
+#!/usr/bin/env bash
+for url; do :; done
+read -ra tags <<<"${FAKE_TAGS:-}"
+case "${FAKE_MODE:-}:${url}" in
+  down:*) printf '\n503' ;;
+  private:*/token*) printf '{"errors":[{"code":"DENIED"}]}\n403' ;;
+  *:*/token*) printf '{"token":"t"}\n200' ;;
+  late:*/manifests/* | late:*/tags/list*) printf '\n503 ' ;;
+  *:*/manifests/*) [[ " ${tags[*]} " == *" ${url##*/} "* ]] && printf 200 || printf 404 ;;
+  *:*/tags/list*)
+    from=0; [[ "${url}" != *last=* ]] || from="${url##*last=}"
+    if [[ "${FAKE_MODE:-}" == page2 && "${from}" != 0 ]]; then printf '\n502 '; exit 0; fi
+    printf '{"tags":%s}\n200 ' "$(jq -cn '$ARGS.positional' --args "${tags[@]:from:2}")"
+    (( from + 2 >= ${#tags[@]} )) || printf '<%s?last=%s>; rel="next"' "/v2/x/tags/list" "$((from + 2))" ;;
+esac
+FAKE
+  chmod +x "${fb}/curl"
+  reg() { local tags="$1" mode="$2"; shift 2; PATH="${fb}:${PATH}" rp_env FAKE_TAGS="${tags}" FAKE_MODE="${mode}" "$@" 2>/dev/null; }
+  if reg "${up}-bwrap.2-augmented.5" "" "${rp}" tag-free "${up}-augmented.5"; then
     echo "  tag-free must fail when any variant tag exists" >&2; rc=1
   fi
-  PATH="${fb}:${PATH}" rp_env "${rp}" tag-free "${up}-augmented.6" >/dev/null 2>&1 || { echo "  tag-free should pass when no variant tag exists" >&2; rc=1; }
-  printf '#!/bin/sh\nfor a; do case "$a" in *-bwrap.2-superagent-augmented.6) echo 200; exit 0;; esac; done\necho 404\n' > "${fb}/curl"
-  if PATH="${fb}:${PATH}" rp_env "${rp}" tag-free "${up}-augmented.6" >/dev/null 2>&1; then
+  if reg "${up}-bwrap.2-superagent-augmented.6" "" "${rp}" tag-free "${up}-augmented.6"; then
     echo "  tag-free must fail when the superagent tag exists" >&2; rc=1
   fi
-  printf '#!/bin/sh\necho 503\n' > "${fb}/curl"
-  if PATH="${fb}:${PATH}" rp_env "${rp}" tag-free "${up}-augmented.6" >/dev/null 2>&1; then
-    echo "  tag-free must fail when Docker Hub fails" >&2; rc=1
-  fi
+  reg "${up}-augmented.5" "" "${rp}" tag-free "${up}-augmented.6" || { echo "  tag-free should pass when no variant tag exists" >&2; rc=1; }
+  local nt="${root}/scripts/next-tag.sh" mode
+  [[ "$(reg "latest" "" "${nt}")" == "${up}-augmented.1" ]] || { echo "  next-tag should start at 1 for a new upstream release" >&2; rc=1; }
+  # the highest N is on the last page, on another variant's tag; other releases do not count
+  [[ "$(reg "latest ${up}-augmented.2 bwrap ${up}x-augmented.40 1.2.2-r1-augmented.30 ${up}-bwrap.2-superagent-augmented.11" "" "${nt}")" == "${up}-augmented.12" ]] \
+    || { echo "  next-tag must read every page and count every variant" >&2; rc=1; }
+  for mode in down late private; do
+    if reg "" "${mode}" "${rp}" tag-free "${up}-augmented.6"; then echo "  tag-free must fail when the registry does (${mode})" >&2; rc=1; fi
+    if reg "" "${mode}" "${nt}" >/dev/null; then echo "  next-tag must fail when the registry does (${mode})" >&2; rc=1; fi
+  done
+  if reg "a b c" page2 "${nt}" >/dev/null; then echo "  next-tag must fail when a later page fails" >&2; rc=1; fi
   rm -f "${fb}/curl"
 
   # a failing GitHub API is fatal, never a silent "nothing to publish"
@@ -671,7 +700,7 @@ SH
 superagent_friction_logs() {
   local v
   test -s superagent/friction-log.md \
-    && grep -qF 'louisremi/dsh-software-factory' superagent/friction-log.md \
+    && grep -qF 'DshSoftwareFactory/dsh-software-factory' superagent/friction-log.md \
     && grep -qF -- '--label friction-log' superagent/friction-log.md \
     && grep -qxF 'COPY superagent/friction-log.md /out/friction-log.md' Dockerfile \
     && grep -qxF 'FROM friction-none AS friction-for-superagent' Dockerfile \

@@ -14,7 +14,7 @@
 #   release-plan.sh validate-tag TAG [REV]      TAG must be <upstream release at REV>-<suffix>.<N>, N >= 1
 #   release-plan.sh variant-tags TAG [REV]      `<variant> <immutable tag> <moving tag>` per variant for
 #                                               release TAG (validated first)
-#   release-plan.sh tag-free TAG [REPO]         exit 0 if none of release TAG's variant tags is on Docker Hub
+#   release-plan.sh tag-free TAG [REPO]         exit 0 if none of release TAG's variant tags is on GHCR
 #   release-plan.sh release-free TAG            exit 0 if no GitHub release named TAG exists
 #   release-plan.sh decide EVENT REF BEFORE     print `publish=true|false` and `latest=true|false`
 #
@@ -25,15 +25,15 @@
 #
 # Test hooks: RELEASE_PLAN_ROOT (repo root), RELEASE_PLAN_MAIN (default
 # origin/main), RELEASE_PLAN_RELEASES (newline-separated release tags, newest
-# first; replaces the `gh release list` lookup), RELEASE_PLAN_RETRY_DELAY and
-# RELEASE_PLAN_HUB (Docker Hub API base URL).
+# first; replaces the `gh release list` lookup) and RELEASE_PLAN_RETRY_DELAY.
 set -euo pipefail
 
 root="${RELEASE_PLAN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # Image name, tag suffix and variants (always from this checkout, even under RELEASE_PLAN_ROOT).
 # shellcheck source=scripts/tag-scheme.sh
 . "$(dirname "$0")/tag-scheme.sh"
-hub="${RELEASE_PLAN_HUB:-https://hub.docker.com}"
+# shellcheck source=scripts/registry.sh
+. "$(dirname "$0")/registry.sh"
 
 die() { echo "release-plan: $*" >&2; exit 1; }
 
@@ -139,15 +139,15 @@ variant_tags() {
 }
 
 tag_free() {
-  local tag="${1:?tag}" repo="${2:-${IMAGE_REPO}}" rows _v t _m code
+  local tag="${1:?tag}" repo="${2:-${IMAGE_REPO}}" rows token _v t _m code
   rows="$(variant_tags "${tag}")" || exit 1
+  token="$(registry_token "${repo}")" || die "refusing to guess"
   while read -r _v t _m; do
-    code="$(curl --silent --retry 3 --retry-all-errors --max-time 30 --output /dev/null --write-out '%{http_code}' \
-      "${hub}/v2/repositories/${repo}/tags/${t}" || true)"
+    code="$(registry_tag_code "${repo}" "${t}" "${token}")"
     case "${code}" in
       404) ;;
-      200) die "${repo}:${t} already exists on Docker Hub; refusing to overwrite it" ;;
-      *) die "Docker Hub lookup failed (HTTP ${code}); refusing to guess" ;;
+      200) die "${repo}:${t} already exists on ${IMAGE_REGISTRY}; refusing to overwrite it" ;;
+      *) die "${IMAGE_REGISTRY} lookup failed (HTTP ${code}); refusing to guess" ;;
     esac
   done <<<"${rows}"
 }

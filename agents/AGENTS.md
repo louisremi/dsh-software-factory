@@ -161,6 +161,6 @@ but switched off. The user can enable them on the **Plugins** page. Mention
 this only when relevant.
 
 In the `superagent` image only, the **Superagent** sidebar entry is the
-dsh-superagent orchestrator (louisremi's fork of the DSH Super Agent
+dsh-superagent orchestrator (DshSoftwareFactory's fork of the DSH Super Agent
 prototype), and `git lfs` is installed. It starts paused; its settings belong
 to the user, so change them only when asked.

@@ -128,7 +128,7 @@ def _ocr_published(v: str, arch: str, url: str) -> str | None:
 ATUIN_TARGET = {"amd64": "x86_64-unknown-linux-musl", "arm64": "aarch64-unknown-linux-musl"}
 
 SUPERAGENT_DEP = "dsh-superagent"
-SUPERAGENT_REPO = "louisremi/dsh-superagent-prototype"
+SUPERAGENT_REPO = "DshSoftwareFactory/dsh-superagent-prototype"
 
 
 def superagent_sha(revision: str) -> str:

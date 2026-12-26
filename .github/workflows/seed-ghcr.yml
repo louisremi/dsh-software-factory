@@ -1,0 +1,64 @@
+name: Seed GHCR
+
+# One-time, to be deleted afterwards: copies the last release, its moving tags
+# and the release one deployment still pins from the old Docker Hub repository
+# to GHCR, digest for digest. The package then exists (scripts/registry.sh
+# refuses to compute a tag without it), N continues, and deployments can change
+# the image name without changing the image.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      SOURCE: docker.io/louisremi/dsh-software-factory
+      TARGET: ghcr.io/dshsoftwarefactory/dsh-software-factory
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy by digest, never over a different image
+        run: |
+          set -euo pipefail
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest; }
+          while read -r tag digest; do
+            if out="$(digest_of "${TARGET}:${tag}" 2>&1)"; then
+              [[ "${out}" == "${digest}" ]] || { echo "::error::${TARGET}:${tag} already exists as ${out}"; exit 1; }
+              echo "${tag}: already there"; continue
+            fi
+            echo "${tag}: copying (${out##*$'\n'})"
+            docker buildx imagetools create --tag "${TARGET}:${tag}" "${SOURCE}@${digest}"
+            copied="$(digest_of "${TARGET}:${tag}")"
+            [[ "${copied}" == "${digest}" ]] || { echo "::error::${TARGET}:${tag} is ${copied}, expected ${digest}"; exit 1; }
+            echo "- \`${TARGET}:${tag}\` \`${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+          done <<'TAGS'
+          0.3.0-rc.4-r1-augmented.3 sha256:3805f54b9ed0860e25c74f16122f36584fe62f53a0bf431869b4b75bf1121d8a
+          0.3.0-rc.4-r1-bwrap.1-superagent-augmented.3 sha256:63a83f9de09b2c04f224c1fef14f16a943596c91b83f80a0c606762577318d30
+          0.4.0-alpha.1-r1-augmented.2 sha256:149611c93d7ee672b536612c9b7c0e75fda7db43b5d78de7580c7fb3b23abbbb
+          0.4.0-alpha.1-r1-bwrap.1-augmented.2 sha256:e8e999aa9acdfec698d692f9196e01380a0caae2bec0002b5ff40f3b1ad7cf80
+          0.4.0-alpha.1-r1-ungoogled.1-augmented.2 sha256:6e8ca8e30dcbf0a69fb36841926e9c1a1a3751eb9c3ac6ef68e2d1f4ad0f11e0
+          0.4.0-alpha.1-r1-bwrap.1-superagent-augmented.2 sha256:6db7a17b998b324a375d9d8aed757215d8f37a8f398ed4296978c91d29c4e0fa
+          latest sha256:149611c93d7ee672b536612c9b7c0e75fda7db43b5d78de7580c7fb3b23abbbb
+          bwrap sha256:e8e999aa9acdfec698d692f9196e01380a0caae2bec0002b5ff40f3b1ad7cf80
+          ungoogled sha256:6e8ca8e30dcbf0a69fb36841926e9c1a1a3751eb9c3ac6ef68e2d1f4ad0f11e0
+          superagent sha256:6db7a17b998b324a375d9d8aed757215d8f37a8f398ed4296978c91d29c4e0fa
+          TAGS

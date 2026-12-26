@@ -67,7 +67,7 @@ node -e '
 sha256sum "${seed}/profiles/web/cordis.patch.yml"
 
 if [[ -f /opt/deepseek-harness-augmented/superagent/source.txt ]]; then
-  section "dsh-superagent (louisremi/dsh-superagent-prototype)"
+  section "dsh-superagent (DshSoftwareFactory/dsh-superagent-prototype)"
   cat /opt/deepseek-harness-augmented/superagent/source.txt
   # The settings and pause a fresh home is seeded with; stable across builds.
   sha256sum /opt/deepseek-harness-augmented/superagent/defaults.json

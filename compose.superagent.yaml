@@ -92,7 +92,7 @@
 name: dsh-superagent
 services:
   deepseek-harness:
-    image: docker.io/louisremi/dsh-software-factory:${DSH_AUGMENTED_TAG:-superagent}
+    image: ghcr.io/dshsoftwarefactory/dsh-software-factory:${DSH_AUGMENTED_TAG:-superagent}
     # The superagent image removes Chromium, chromium-docker and the Xvfb/noVNC
     # desktop stack entirely (issue #310): override compose.yaml's desktop port
     # and DSH_DESKTOP_ENABLED=1. For browsing, attach an isolated sidecar
@@ -157,7 +157,7 @@ services:
       DSH_SUPERAGENT_DISCLOSURE_LINE: ${DSH_SUPERAGENT_DISCLOSURE_LINE:-}
       DSH_SUPERAGENT_DEFAULT_WORKSPACE: ${DSH_SUPERAGENT_DEFAULT_WORKSPACE:-}
       # Opt-in friction-log mode (1/true): instructs agents to file sanitized
-      # harness friction logs on louisremi/dsh-software-factory (docs/superagent.md).
+      # harness friction logs on DshSoftwareFactory/dsh-software-factory (docs/superagent.md).
       DSH_SUPERAGENT_FRICTION_LOGS: ${DSH_SUPERAGENT_FRICTION_LOGS:-}
     volumes:
       # Same container paths as compose.yaml, so these replace its mounts:
